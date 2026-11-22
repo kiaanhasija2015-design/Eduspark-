@@ -1,0 +1,10 @@
+{
+  "description": "This web application streamlines design collaboration by allowing users to create, share, and refine visual concepts in real-time, enhancing productivity and creativity.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
