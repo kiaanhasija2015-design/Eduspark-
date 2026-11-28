@@ -33,12 +33,27 @@ export interface Subject {
   gradient: string
   description: string
   total_chapters: number
+  progress_percentage?: number
+  is_marked_done?: boolean
+  marked_at?: string | null
+  chapters_completed?: number
   subsections?: {
     id: number
     name: string
     icon: string
     description: string
   }[]
+}
+
+export interface UserSubjectProgress {
+  id: number
+  subject_id: number
+  subject_name: string
+  progress_percentage: number
+  is_marked_done: boolean
+  marked_at: string | null
+  last_updated: string
+  chapters_completed?: number
 }
 
 export interface Chapter {
@@ -49,6 +64,7 @@ export interface Chapter {
   difficulty: 'easy' | 'medium' | 'hard'
   estimated_time_minutes: number
   subsection?: number
+  subsection_name?: string | null
 }
 
 export interface ContentBlock {
@@ -129,7 +145,15 @@ export interface SamplePaper {
   description: string
 }
 
+export interface MyCurriculum {
+  class_level: ClassLevel
+  board: Board
+  stream: string
+  subjects: Subject[]
+}
+
 export const curriculumService = {
+  getMyCurriculum: () => api.get<MyCurriculum>('/curriculum/me/'),
   getClasses: () => api.get<ClassLevel[]>('/curriculum/classes/'),
   getBoardsForClass: (classId: number) =>
     api.get<{ class: ClassLevel; boards: Board[] }>(`/curriculum/classes/${classId}/boards/`),
@@ -152,10 +176,68 @@ export const contentService = {
   saveNote: (data: { title: string; content: string; chapter_id?: number }) =>
     api.post<SavedNote>('/content/notes/save/', data),
   deleteNote: (id: number) => api.delete<{ message: string }>(`/content/notes/${id}/`),
+  updateChapterProgress: (data: {
+    chapter_id: number
+    progress_percentage?: number
+    time_spent_minutes?: number
+  }) => api.post<UserProgress>('/content/progress/update/', data),
+  getSubjectProgressList: () => api.get<UserSubjectProgress[]>('/content/subjects/progress/'),
+  setSubjectMarkedDone: (subjectId: number, isMarkedDone: boolean) =>
+    api.post<UserSubjectProgress & { chapters_completed?: number }>(
+      `/content/subjects/${subjectId}/progress/`,
+      { is_marked_done: isMarkedDone },
+    ),
+  getSubjectChapterSectionsProgress: (subjectId: number) =>
+    api.get<SubjectChapterSectionsProgress>(`/content/subjects/${subjectId}/chapters/sections/`),
+  setChapterSectionDone: (
+    chapterId: number,
+    section: ChapterSectionKey,
+    isMarkedDone: boolean,
+  ) =>
+    api.post<ChapterSectionMarkResponse>(`/content/chapters/${chapterId}/sections/progress/`, {
+      section,
+      is_marked_done: isMarkedDone,
+    }),
+}
+
+export type ChapterSectionKey = 'information' | 'sources' | 'questionnaire' | 'important'
+
+export interface SubjectChapterSectionsProgress {
+  subject_id: number
+  chapters: {
+    chapter_id: number
+    sections: Partial<Record<ChapterSectionKey, boolean>>
+    tabs_done: number
+    chapter_complete: boolean
+  }[]
+}
+
+export interface ChapterSectionMarkResponse {
+  section: {
+    section: ChapterSectionKey
+    is_marked_done: boolean
+    chapter: number
+  }
+  chapter_progress_percentage: number
+  chapter_completed: boolean
+}
+
+export interface UserProgress {
+  id: number
+  chapter: number
+  chapter_title: string
+  subject_name: string
+  is_completed: boolean
+  progress_percentage: number
+  time_spent_minutes: number
+  last_accessed: string
+  completed_at: string | null
 }
 
 export const quizService = {
   getDailyChallenge: () => api.get<DailyChallenge>('/quiz/daily-challenge/'),
+  getImportantQuestions: (chapterId: number) =>
+    api.get<Question[]>(`/quiz/important-questions/?chapter_id=${chapterId}`),
   getQuestions: (params: { subject_id?: number; chapter_id?: number; type?: string; difficulty?: string }) => {
     const qs = new URLSearchParams(params as any).toString()
     return api.get<Question[]>(`/quiz/questions/?${qs}`)
@@ -179,4 +261,69 @@ export const examService = {
     const qs = params ? new URLSearchParams(params as any).toString() : ''
     return api.get<SamplePaper[]>(`/exams/sample-papers/?${qs}`)
   },
+}
+
+export interface AuthUser {
+  id: number
+  email: string
+  full_name: string
+  role: string
+  avatar_url: string
+  date_joined: string
+}
+
+export interface AuthProfile {
+  id: number
+  bio: string
+  class_number: number | null
+  class_roman: string
+  class_name: string | null
+  board_code: string
+  board_name: string | null
+  stream: string
+  favourite_subject: string
+  study_goal: string
+  xp_points: number
+  coins: number
+  level: number
+  daily_streak: number
+  longest_streak: number
+  total_study_time_minutes: number
+  total_questions_solved: number
+  total_chapters_completed: number
+}
+
+export interface AuthSession {
+  user: AuthUser
+  profile: AuthProfile | null
+  tokens?: { access: string; expires_at: string }
+  expires_at?: string
+  message?: string
+}
+
+export interface SignupPayload {
+  full_name: string
+  email: string
+  password: string
+  password_confirm: string
+  bio: string
+  class_roman: string
+  board_code: string
+  stream?: string
+  favourite_subject: string
+  study_goal: string
+}
+
+export interface GoogleAuthConfig {
+  enabled: boolean
+  client_id: string
+}
+
+export const authService = {
+  session: () => api.get<AuthSession>('/auth/session/'),
+  signup: (data: SignupPayload) => api.post<AuthSession>('/auth/register/', data),
+  signin: (data: { email: string; password: string }) => api.post<AuthSession>('/auth/login/', data),
+  googleConfig: () => api.get<GoogleAuthConfig>('/auth/google/config/'),
+  googleSignIn: (token: string) => api.post<AuthSession>('/auth/login/google/', { token }),
+  logout: () => api.post<{ message: string }>('/auth/logout/'),
 }

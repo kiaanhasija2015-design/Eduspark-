@@ -3,7 +3,6 @@ Models for question bank, quiz attempts, and daily challenges.
 Supports MCQ, Fill in blanks, Assertion-Reason, HOTS, and Numerical question types.
 """
 
-import json
 from django.db import models
 from django.conf import settings
 

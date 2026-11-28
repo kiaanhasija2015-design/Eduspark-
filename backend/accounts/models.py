@@ -65,6 +65,14 @@ class StudentProfile(models.Model):
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
 
+    bio = models.TextField(blank=True, default="")
+    class_number = models.PositiveSmallIntegerField(null=True, blank=True)
+    class_roman = models.CharField(max_length=5, blank=True, default="")
+    board_code = models.CharField(max_length=20, blank=True, default="")
+    stream = models.CharField(max_length=30, blank=True, default="")
+    favourite_subject = models.CharField(max_length=50, blank=True, default="")
+    study_goal = models.CharField(max_length=80, blank=True, default="")
+
     # Academic info
     class_level = models.ForeignKey(
         "curriculum.ClassLevel",
@@ -136,3 +144,24 @@ class StudentProfile(models.Model):
                 "last_activity_date",
             ]
         )
+
+
+class IssuedToken(models.Model):
+    """JWT sessions that must exist in the database to be accepted."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="issued_tokens")
+    jti = models.CharField(max_length=255, unique=True)
+    token = models.TextField(unique=True)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "issued_tokens"
+        ordering = ["-created_at"]
+        verbose_name = "Issued token"
+
+    def __str__(self):
+        state = "active" if self.is_active else "revoked"
+        return f"{self.user.email} ({state})"

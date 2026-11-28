@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 from .models import MockTest, ExamAttempt, SamplePaper
-from quiz.serializers import QuestionSerializer, QuestionWithAnswerSerializer
+from quiz.serializers import QuestionSerializer
 
 
 class MockTestListSerializer(serializers.ModelSerializer):

@@ -49,7 +49,7 @@ export default function Dashboard({ navigate }: Props) {
   const [activeTab, setActiveTab] = useState<'week' | 'month'>('week')
 
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', padding: '32px 24px', maxWidth: 1280, margin: '0 auto' }}>
+    <div className="page-shell" style={{ fontFamily: 'Poppins, sans-serif' }}>
       {/* Welcome header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 32, flexWrap: 'wrap', gap: 16 }}>
         <div>
@@ -132,7 +132,7 @@ export default function Dashboard({ navigate }: Props) {
       </div>
 
       {/* Main grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 24 }}>
+      <div className="dashboard-layout">
         {/* Left column */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           {/* Performance Graph */}
@@ -191,21 +191,15 @@ export default function Dashboard({ navigate }: Props) {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {recentSubjects.map((s, i) => (
-                <div key={i} className="card-hover" style={{
-                  display: 'flex', alignItems: 'center', gap: 16,
-                  padding: '14px 16px', borderRadius: 14,
-                  border: '1px solid rgba(79,70,229,0.08)',
-                  background: 'rgba(248,250,252,0.8)',
-                  cursor: 'pointer',
-                }} onClick={() => navigate('subjects')}>
+                <div key={i} className="card-hover learn-row" onClick={() => navigate('subjects')}>
                   <div style={{
                     width: 44, height: 44, borderRadius: 12,
                     background: `${s.color}15`, display: 'flex',
                     alignItems: 'center', justifyContent: 'center', fontSize: 22, flexShrink: 0,
                   }}>{s.icon}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--foreground)' }}>{s.name}</div>
-                    <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 2 }}>{s.chapter}</div>
+                    <div className="learn-row__title">{s.name}</div>
+                    <div className="learn-row__chapter">{s.chapter}</div>
                     <div style={{ height: 5, background: 'var(--muted)', borderRadius: 100, marginTop: 8, overflow: 'hidden' }}>
                       <div style={{ height: '100%', width: `${s.progress}%`, background: s.color, borderRadius: 100 }} />
                     </div>

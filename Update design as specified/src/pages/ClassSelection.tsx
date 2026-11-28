@@ -1,92 +1,95 @@
+import { useCallback, useEffect, useState } from 'react'
 import type { Page } from '../App'
+import type { AuthProfile } from '../api/services'
+import { curriculumService, type Subject } from '../api/services'
+import SubjectCatalogGrid from '../components/SubjectCatalogGrid'
 
 interface Props {
   navigate: (p: Page) => void
-  onSelect: (c: number) => void
+  profile: AuthProfile | null
 }
 
-const classInfo = [
-  { num: 1, color: '#EF4444', bg: 'rgba(239,68,68,0.08)', emoji: '🌱', boards: 'CBSE · ICSE · IGCSE' },
-  { num: 2, color: '#F59E0B', bg: 'rgba(245,158,11,0.08)', emoji: '🌿', boards: 'CBSE · ICSE · IGCSE' },
-  { num: 3, color: '#22C55E', bg: 'rgba(34,197,94,0.08)', emoji: '🌳', boards: 'CBSE · ICSE · IGCSE' },
-  { num: 4, color: '#06B6D4', bg: 'rgba(6,182,212,0.08)', emoji: '🚀', boards: 'CBSE · ICSE · IGCSE' },
-  { num: 5, color: '#3B82F6', bg: 'rgba(59,130,246,0.08)', emoji: '⭐', boards: 'CBSE · ICSE · IGCSE · IB' },
-  { num: 6, color: 'var(--primary)', bg: 'rgba(79,70,229,0.08)', emoji: '🔭', boards: 'CBSE · ICSE · IGCSE · IB' },
-  { num: 7, color: '#7C3AED', bg: 'rgba(124,58,237,0.08)', emoji: '🧪', boards: 'CBSE · ICSE · IGCSE · IB · CISCE' },
-  { num: 8, color: '#8B5CF6', bg: 'rgba(139,92,246,0.08)', emoji: '🧲', boards: 'CBSE · ICSE · IGCSE · IB · CISCE' },
-  { num: 9, color: '#DB2777', bg: 'rgba(219,39,119,0.08)', emoji: '🏆', boards: 'CBSE · ICSE · IGCSE · IB · CISCE' },
-  { num: 10, color: '#DC2626', bg: 'rgba(220,38,38,0.08)', emoji: '🎓', boards: 'CBSE · ICSE · IGCSE · IB · CISCE' },
-]
+export default function ClassSelection({ navigate, profile }: Props) {
+  const [subjects, setSubjects] = useState<Subject[]>([])
+  const [classLabel, setClassLabel] = useState('')
+  const [boardLabel, setBoardLabel] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
 
-export default function ClassSelection({ navigate, onSelect }: Props) {
+  const classNumber = profile?.class_number
+  const classRoman = profile?.class_roman
+  const stream = profile?.stream
+
+  const load = useCallback(() => {
+    setLoading(true)
+    return curriculumService
+      .getMyCurriculum()
+      .then((data) => {
+        setSubjects(data.subjects)
+        setClassLabel(data.class_level.name)
+        setBoardLabel(data.board.name === 'STATE' ? 'State Board' : data.board.name)
+        setError(null)
+      })
+      .catch((err: Error) => {
+        setError(err.message || 'Could not load your subjects.')
+      })
+      .finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    load().then(() => {
+      if (cancelled) return
+    })
+    return () => { cancelled = true }
+  }, [classNumber, profile?.board_code, stream, load])
+
+  const displayClass = classRoman ? `Class ${classRoman}` : classLabel || (classNumber ? `Class ${classNumber}` : 'Your class')
+
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', padding: '48px 24px', maxWidth: 1100, margin: '0 auto' }}>
-      {/* Header */}
-      <div style={{ textAlign: 'center', marginBottom: 56 }}>
+    <div className="page-shell" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 1100 }}>
+      <div style={{ textAlign: 'center', marginBottom: 40 }}>
         <button
-          onClick={() => navigate('landing')}
+          type="button"
+          onClick={() => navigate('dashboard')}
           style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted-foreground)', fontSize: 14, fontFamily: 'Poppins, sans-serif', fontWeight: 500, marginBottom: 20 }}
         >
-          ← Back to Home
+          ← Back to dashboard
         </button>
         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--primary)', letterSpacing: 2, textTransform: 'uppercase', marginBottom: 12 }}>
-          Step 1 of 2
+          Locked to your profile
         </div>
-        <h1 style={{ fontSize: 'clamp(28px, 4vw, 44px)', fontWeight: 800, color: 'var(--foreground)', letterSpacing: '-1px', marginBottom: 14 }}>
-          Select Your <span className="gradient-text">Class</span>
+        <h1 style={{ fontSize: 'clamp(28px, 4vw, 44px)', fontWeight: 800, color: 'var(--foreground)', letterSpacing: '-1px', marginBottom: 10 }}>
+          Your <span className="gradient-text">Class</span> subjects
         </h1>
-        <p style={{ color: 'var(--muted-foreground)', fontSize: 16, maxWidth: 440, margin: '0 auto' }}>
-          Choose your class to access personalized content, chapters, and AI tutoring.
+        <p style={{ color: 'var(--muted-foreground)', fontSize: 16, maxWidth: 520, margin: '0 auto' }}>
+          EduSpark shows only curriculum for <strong>{displayClass}</strong>
+          {boardLabel ? ` · ${boardLabel}` : ''}
+          {stream ? ` · ${stream}` : ''}. Track progress and mark subjects when you finish them.
         </p>
       </div>
 
-      {/* Class grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 20 }}>
-        {classInfo.map((c) => (
-          <button
-            key={c.num}
-            onClick={() => onSelect(c.num)}
-            className="card-hover"
-            style={{
-              background: 'var(--card)',
-              border: `2px solid ${c.color}20`,
-              borderRadius: 22,
-              padding: '32px 20px',
-              textAlign: 'center',
-              cursor: 'pointer',
-              boxShadow: '0 4px 24px rgba(79,70,229,0.06)',
-              fontFamily: 'Poppins, sans-serif',
-              transition: 'all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-            }}
-            onMouseEnter={e => {
-              const el = e.currentTarget
-              el.style.borderColor = c.color
-              el.style.background = c.bg
-            }}
-            onMouseLeave={e => {
-              const el = e.currentTarget
-              el.style.borderColor = `${c.color}20`
-              el.style.background = 'white'
-            }}
-          >
-            {/* Illustration area */}
-            <div style={{
-              width: 72, height: 72, borderRadius: '50%',
-              background: c.bg, border: `2px solid ${c.color}30`,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 32, margin: '0 auto 16px',
-            }}>
-              {c.emoji}
-            </div>
-            <div style={{ fontSize: 24, fontWeight: 800, color: c.color, marginBottom: 4 }}>
-              Class {c.num}
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 500, lineHeight: 1.5 }}>
-              {c.boards}
-            </div>
-          </button>
-        ))}
-      </div>
+      {loading && (
+        <p style={{ textAlign: 'center', color: 'var(--muted-foreground)' }}>Loading subjects from your school profile…</p>
+      )}
+      {error && (
+        <div className="form-alert" role="alert" style={{ maxWidth: 560, margin: '0 auto 24px' }}>{error}</div>
+      )}
+
+      {!loading && !error && subjects.length > 0 && (
+        <SubjectCatalogGrid
+          subjects={subjects}
+          onSubjectsChange={setSubjects}
+          onOpenSubject={() => navigate('subjects')}
+          showNavigateHint
+        />
+      )}
+
+      {!loading && !error && subjects.length === 0 && (
+        <p style={{ textAlign: 'center', color: 'var(--muted-foreground)' }}>
+          No subjects found. Run <code>seed_curriculum</code> on the backend or check your board in Profile.
+        </p>
+      )}
     </div>
   )
 }

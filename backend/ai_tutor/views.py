@@ -66,7 +66,7 @@ def send_message(request):
     )
 
     # Save AI response
-    ai_msg = ChatMessage.objects.create(
+    ChatMessage.objects.create(
         session=session, role="ai", content=ai_response
     )
 

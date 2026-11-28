@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from .models import User, StudentProfile
+from .models import IssuedToken, User, StudentProfile
 
 
 class StudentProfileInline(admin.StackedInline):
@@ -36,7 +36,23 @@ class UserAdmin(BaseUserAdmin):
 
 @admin.register(StudentProfile)
 class StudentProfileAdmin(admin.ModelAdmin):
-    list_display = ("user", "class_level", "board", "xp_points", "level", "daily_streak")
-    list_filter = ("class_level", "board", "level")
-    search_fields = ("user__email", "user__full_name")
+    list_display = (
+        "user",
+        "class_roman",
+        "board_code",
+        "stream",
+        "favourite_subject",
+        "level",
+        "daily_streak",
+    )
+    list_filter = ("class_number", "board_code", "stream", "level")
+    search_fields = ("user__email", "user__full_name", "bio", "favourite_subject")
     readonly_fields = ("xp_points", "coins", "level", "daily_streak", "longest_streak")
+
+
+@admin.register(IssuedToken)
+class IssuedTokenAdmin(admin.ModelAdmin):
+    list_display = ("user", "jti", "is_active", "expires_at", "created_at")
+    list_filter = ("is_active",)
+    search_fields = ("user__email", "jti")
+    readonly_fields = ("user", "jti", "token", "expires_at", "created_at", "revoked_at")

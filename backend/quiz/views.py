@@ -1,6 +1,6 @@
 """Views for quiz engine: question generation, attempts, and daily challenges."""
 
-import json
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -10,11 +10,9 @@ from rest_framework.response import Response
 from .models import Question, QuizAttempt, QuizAnswer, DailyChallenge
 from .serializers import (
     QuestionSerializer,
-    QuizAttemptSerializer,
     QuizResultSerializer,
     DailyChallengeSerializer,
     GenerateQuizSerializer,
-    SubmitAnswerSerializer,
 )
 
 
@@ -64,8 +62,8 @@ def generate_quiz(request):
 
     if data.get("topic"):
         qs = qs.filter(
-            models.Q(text__icontains=data["topic"])
-            | models.Q(chapter__title__icontains=data["topic"])
+            Q(text__icontains=data["topic"])
+            | Q(chapter__title__icontains=data["topic"])
         )
 
     questions = list(qs.order_by("?")[: data["num_questions"]])
@@ -194,6 +192,17 @@ def important_questions(request):
     """Get important/frequently asked questions by chapter."""
     chapter_id = request.query_params.get("chapter_id")
     subject_id = request.query_params.get("subject_id")
+
+    if chapter_id:
+        try:
+            from content.chapter_seed import chapter_needs_seed, seed_chapter_content
+            from curriculum.models import Chapter
+
+            chapter = Chapter.objects.filter(pk=int(chapter_id), is_active=True).first()
+            if chapter and chapter_needs_seed(chapter):
+                seed_chapter_content(chapter, use_internet=True)
+        except (ValueError, TypeError):
+            pass
 
     qs = Question.objects.filter(is_important=True)
     if chapter_id:

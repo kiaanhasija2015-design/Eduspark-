@@ -275,7 +275,7 @@ export default function ExamPrep({ navigate }: Props) {
     const currentQ = questions[currentQIndex]
 
     return (
-      <div style={{ fontFamily: 'Poppins, sans-serif', padding: '32px 24px', maxWidth: 900, margin: '0 auto' }}>
+      <div className="page-shell page-shell--narrow" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 900 }}>
         {/* Exam Header */}
         <div
           style={{
@@ -588,7 +588,7 @@ export default function ExamPrep({ navigate }: Props) {
   }
 
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', padding: '40px 24px', maxWidth: 1100, margin: '0 auto' }}>
+    <div className="page-shell" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 1100 }}>
       {/* Top Header */}
       <div style={{ marginBottom: 36 }}>
         <button

@@ -3,10 +3,12 @@
 from django.db import models
 from rest_framework import generics, status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from .models import ClassLevel, Board, ClassBoard, Subject, Chapter
+from accounts.models import StudentProfile
+from curriculum.catalog import filter_for_stream, templates_for_class
+from .models import Board, ClassLevel, ClassBoard, Subject, Chapter
 from .serializers import (
     ClassLevelSerializer,
     BoardSerializer,
@@ -17,11 +19,19 @@ from .serializers import (
 
 
 class ClassListView(generics.ListAPIView):
-    """List all class levels (1-10)."""
-    queryset = ClassLevel.objects.filter(is_active=True)
+    """List class levels; authenticated students see only their class."""
     serializer_class = ClassLevelSerializer
     permission_classes = [AllowAny]
     pagination_class = None
+
+    def get_queryset(self):
+        qs = ClassLevel.objects.filter(is_active=True)
+        user = self.request.user
+        if user.is_authenticated:
+            profile = StudentProfile.objects.filter(user=user).first()
+            if profile and profile.class_number:
+                qs = qs.filter(number=profile.class_number)
+        return qs
 
 
 @api_view(["GET"])
@@ -78,12 +88,98 @@ def subjects_for_board(request, board_id, class_id=None):
         class_board=class_board, is_active=True
     ).prefetch_related("subsections")
 
+    stream = request.query_params.get("stream", "")
+    if request.user.is_authenticated:
+        profile = StudentProfile.objects.filter(user=request.user).first()
+        if profile and profile.stream:
+            stream = profile.stream
+
+    allowed_names = None
+    if class_board.class_level.number >= 11:
+        allowed = {
+            t.name
+            for t in filter_for_stream(
+                templates_for_class(class_board.class_level.number),
+                stream,
+            )
+        }
+        allowed_names = allowed
+
     serializer = SubjectSerializer(subjects, many=True)
+    subject_data = serializer.data
+    if allowed_names is not None:
+        subject_data = [s for s in subject_data if s["name"] in allowed_names]
+
     return Response(
         {
             "class_name": class_board.class_level.name,
             "board_name": class_board.board.name,
-            "subjects": serializer.data,
+            "subjects": subject_data,
+        }
+    )
+
+
+def _resolve_board_code(board_code: str) -> str:
+    if not board_code:
+        return "CBSE"
+    if board_code.lower() == "state board":
+        return "STATE"
+    return board_code
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def my_curriculum(request):
+    """Return the signed-in student's class, board, and subjects from the database."""
+    profile = StudentProfile.objects.filter(user=request.user).select_related(
+        "class_level", "board"
+    ).first()
+    if not profile or not profile.class_number:
+        return Response(
+            {"error": "Complete your profile with class and board first."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    board_code = _resolve_board_code(profile.board_code or (profile.board.name if profile.board else ""))
+    board = profile.board or Board.objects.filter(name__iexact=board_code).first()
+    if not board:
+        return Response({"error": "Board not found in curriculum."}, status=status.HTTP_404_NOT_FOUND)
+
+    class_level = profile.class_level or ClassLevel.objects.filter(number=profile.class_number).first()
+    if not class_level:
+        return Response({"error": "Class not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    class_board = ClassBoard.objects.filter(
+        class_level=class_level, board=board, is_active=True
+    ).first()
+    if not class_board:
+        return Response(
+            {"error": "No curriculum for this class and board combination."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    subjects = Subject.objects.filter(class_board=class_board, is_active=True).order_by("order", "name")
+    stream = profile.stream or ""
+    if class_level.number >= 11:
+        allowed = {
+            t.name for t in filter_for_stream(templates_for_class(class_level.number), stream)
+        }
+        subjects = subjects.filter(name__in=allowed)
+
+    from content.progress_utils import subject_progress_payload
+
+    subject_rows = []
+    for subject in subjects:
+        row = SubjectSerializer(subject).data
+        row.update(subject_progress_payload(request.user, subject))
+        subject_rows.append(row)
+
+    return Response(
+        {
+            "class_level": ClassLevelSerializer(class_level).data,
+            "board": BoardSerializer(board).data,
+            "stream": stream,
+            "subjects": subject_rows,
         }
     )
 

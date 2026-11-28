@@ -1,7 +1,7 @@
 """Admin configuration for quiz app."""
 
 from django.contrib import admin
-from .models import Question, QuizAttempt, QuizAnswer, DailyChallenge
+from .models import Question, QuizAttempt, DailyChallenge
 
 
 @admin.register(Question)

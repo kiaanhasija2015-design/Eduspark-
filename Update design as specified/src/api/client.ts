@@ -29,6 +29,41 @@ export function clearAuthToken() {
   }
 }
 
+export class ApiError extends Error {
+  status: number
+  fields: Record<string, string>
+
+  constructor(message: string, status: number, fields: Record<string, string> = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.fields = fields
+  }
+}
+
+function readError(data: unknown): { message: string; fields: Record<string, string> } {
+  if (!data || typeof data !== 'object') {
+    return { message: 'Something went wrong. Please try again.', fields: {} }
+  }
+  const record = data as Record<string, unknown>
+  if (typeof record.detail === 'string') {
+    return { message: record.detail, fields: {} }
+  }
+  if (typeof record.error === 'string') {
+    return { message: record.error, fields: { _form: record.error } }
+  }
+  const fields: Record<string, string> = {}
+  for (const [key, value] of Object.entries(record)) {
+    const text = Array.isArray(value) ? String(value[0] ?? '') : typeof value === 'string' ? value : ''
+    if (!text) continue
+    fields[key === 'non_field_errors' ? '_form' : key] = text
+  }
+  return {
+    message: fields._form || Object.values(fields)[0] || 'Please check the form and try again.',
+    fields,
+  }
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = getAuthToken()
   const headers: Record<string, string> = {
@@ -48,14 +83,16 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   })
 
   if (!response.ok) {
-    let errorMsg = `HTTP Error ${response.status}`
+    let message = `Request failed (${response.status}).`
+    let fields: Record<string, string> = {}
     try {
-      const errorData = await response.json()
-      errorMsg = errorData.error || errorData.detail || JSON.stringify(errorData)
+      const parsed = readError(await response.json())
+      message = parsed.message
+      fields = parsed.fields
     } catch {
-      // ignore
+      // The server did not return JSON.
     }
-    throw new Error(errorMsg)
+    throw new ApiError(message, response.status, fields)
   }
 
   return response.json()

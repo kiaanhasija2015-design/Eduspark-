@@ -64,7 +64,7 @@ export default function BoardSelection({ navigate, selectedClass, onSelect }: Pr
   const activeBoards = boards.filter((b) => allowedBoardNames.includes(b.name))
 
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', padding: '48px 24px', maxWidth: 960, margin: '0 auto' }}>
+    <div className="page-shell page-shell--narrow" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 960 }}>
       <div style={{ textAlign: 'center', marginBottom: 56 }}>
         <button
           onClick={() => navigate('classes')}

@@ -102,7 +102,7 @@ export default function Quiz({ navigate }: Props) {
 
   if (!started) {
     return (
-      <div style={{ fontFamily: 'Poppins, sans-serif', padding: '48px 24px', maxWidth: 700, margin: '0 auto' }}>
+      <div className="page-shell page-shell--narrow" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 700 }}>
         <button onClick={() => navigate('subjects')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted-foreground)', fontSize: 14, fontFamily: 'Poppins, sans-serif', fontWeight: 500, marginBottom: 32 }}>
           ← Back
         </button>
@@ -114,7 +114,7 @@ export default function Quiz({ navigate }: Props) {
           <p style={{ color: 'var(--muted-foreground)', fontSize: 16, marginBottom: 36, maxWidth: 420, margin: '0 auto 36px' }}>
             Test your knowledge across multiple subjects. {questions.length} questions · {TIMER_SECONDS}s each · Earn XP!
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 36, maxWidth: 420, margin: '0 auto 36px' }}>
+          <div className="quiz-stat-grid">
             {[
               { icon: '📋', label: `${questions.length} Questions` },
               { icon: '⏱️', label: `${TIMER_SECONDS}s per Q` },
@@ -138,7 +138,7 @@ export default function Quiz({ navigate }: Props) {
     const finalScore = answers.filter((a, i) => a === questions[i].correct).length
     const finalPct = Math.round((finalScore / questions.length) * 100)
     return (
-      <div style={{ fontFamily: 'Poppins, sans-serif', padding: '48px 24px', maxWidth: 600, margin: '0 auto', textAlign: 'center', position: 'relative' }}>
+      <div className="page-shell page-shell--narrow" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 600, textAlign: 'center', position: 'relative' }}>
         {showConfetti && (
           <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 999, overflow: 'hidden' }}>
             {Array.from({ length: 30 }).map((_, i) => (
@@ -187,7 +187,7 @@ export default function Quiz({ navigate }: Props) {
   }
 
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', padding: '32px 24px', maxWidth: 760, margin: '0 auto' }}>
+    <div className="page-shell page-shell--narrow" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 760 }}>
       {/* Progress header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--muted-foreground)' }}>

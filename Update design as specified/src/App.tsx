@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import Navbar from './components/Navbar'
-import Landing from './pages/Landing'
 import Dashboard from './pages/Dashboard'
 import ClassSelection from './pages/ClassSelection'
 import BoardSelection from './pages/BoardSelection'
@@ -12,6 +11,10 @@ import Profile from './pages/Profile'
 import SavedNotes from './pages/SavedNotes'
 import ExamPrep from './pages/ExamPrep'
 import DailyChallenge from './pages/DailyChallenge'
+import AuthGate from './pages/AuthGate'
+import { clearAuthToken, getAuthToken } from './api/client'
+import { authService, type AuthProfile, type AuthSession, type AuthUser } from './api/services'
+import './pages/AuthGate.css'
 
 export type Page =
   | 'landing'
@@ -29,7 +32,13 @@ export type Page =
 
 export type ThemeMode = 'light' | 'dark' | 'sea-blue' | 'blood-red'
 
+type AuthState =
+  | { status: 'checking' }
+  | { status: 'guest'; notice: string | null }
+  | { status: 'ready'; user: AuthUser; profile: AuthProfile | null }
+
 export default function App() {
+  const [auth, setAuth] = useState<AuthState>({ status: 'checking' })
   const [mode, setMode] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem('eduspark-mode')
@@ -42,28 +51,87 @@ export default function App() {
     document.documentElement.dataset.mode = mode
     try { localStorage.setItem('eduspark-mode', mode) } catch { /* Storage may be disabled. */ }
   }, [mode])
-  const [page, setPage] = useState<Page>('landing')
+  const [page, setPage] = useState<Page>('dashboard')
   const [selectedClass, setSelectedClass] = useState<number>(10)
   const [selectedBoard, setSelectedBoard] = useState<string>('CBSE')
 
+  useEffect(() => {
+    document.title = 'EduSpark'
+    const token = getAuthToken()
+    if (!token) {
+      setAuth({ status: 'guest', notice: null })
+      return
+    }
+    let cancelled = false
+    authService.session()
+      .then((session) => {
+        if (!cancelled) setAuth({ status: 'ready', user: session.user, profile: session.profile })
+      })
+      .catch((error: Error) => {
+        if (cancelled) return
+        clearAuthToken()
+        setAuth({ status: 'guest', notice: error.message || 'Please sign in again.' })
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  const enterApp = (session: AuthSession) => {
+    setAuth({ status: 'ready', user: session.user, profile: session.profile })
+    if (session.profile?.class_number) {
+      setSelectedClass(session.profile.class_number)
+    }
+    if (session.profile?.board_code) {
+      setSelectedBoard(session.profile.board_code === 'STATE' ? 'State Board' : session.profile.board_code)
+    }
+    setPage('dashboard')
+  }
+
+  useEffect(() => {
+    if (auth.status !== 'ready' || !auth.profile) return
+    if (auth.profile.class_number) setSelectedClass(auth.profile.class_number)
+    const code = auth.profile.board_code
+    if (code) {
+      setSelectedBoard(code === 'STATE' ? 'State Board' : code)
+    }
+  }, [auth])
+
+  const signOut = async () => {
+    try {
+      await authService.logout()
+    } catch {
+      // The token is already unusable. Clearing it locally is enough.
+    }
+    clearAuthToken()
+    setAuth({ status: 'guest', notice: 'You have signed out.' })
+    setPage('dashboard')
+  }
+
   const navigate = (p: Page) => {
-    setPage(p)
+    setPage(p === 'landing' ? 'dashboard' : p)
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  if (auth.status === 'checking') {
+    return (
+      <div className="gate-splash">
+        <div>
+          <strong>EduSpark</strong>
+          <span>Checking your session…</span>
+        </div>
+      </div>
+    )
+  }
+
+  if (auth.status === 'guest') {
+    return <AuthGate notice={auth.notice} onAuthed={enterApp} mode={mode} onModeChange={setMode} />
   }
 
   const renderPage = () => {
     switch (page) {
-      case 'landing':
-        return <Landing navigate={navigate} />
       case 'dashboard':
         return <Dashboard navigate={navigate} />
       case 'classes':
-        return (
-          <ClassSelection
-            navigate={navigate}
-            onSelect={(c) => { setSelectedClass(c); navigate('board') }}
-          />
-        )
+        return <ClassSelection navigate={navigate} profile={auth.profile} />
       case 'board':
         return (
           <BoardSelection
@@ -81,7 +149,16 @@ export default function App() {
       case 'leaderboard':
         return <Leaderboard navigate={navigate} />
       case 'profile':
-        return <Profile navigate={navigate} mode={mode} onModeChange={setMode} />
+        return (
+          <Profile
+            navigate={navigate}
+            mode={mode}
+            onModeChange={setMode}
+            user={auth.user}
+            profile={auth.profile}
+            onSignOut={signOut}
+          />
+        )
       case 'saved-notes':
         return <SavedNotes navigate={navigate} />
       case 'exam-prep':
@@ -89,13 +166,15 @@ export default function App() {
       case 'daily-challenge':
         return <DailyChallenge navigate={navigate} />
       default:
-        return <Landing navigate={navigate} />
+        return <Dashboard navigate={navigate} />
     }
   }
 
+  const initial = auth.user.full_name.trim().charAt(0).toUpperCase() || 'E'
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--background)' }}>
-      <Navbar page={page} navigate={navigate} />
+      <Navbar page={page} navigate={navigate} initial={initial} mode={mode} onModeChange={setMode} onSignOut={signOut} />
       {renderPage()}
     </div>
   )

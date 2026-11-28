@@ -7,7 +7,7 @@ from django.db import models
 
 
 class ClassLevel(models.Model):
-    """Represents a class/grade level (1-10)."""
+    """Represents a class/grade level (1-12)."""
 
     number = models.PositiveSmallIntegerField(unique=True)
     name = models.CharField(max_length=20)  # e.g., "Class 1"
@@ -36,7 +36,7 @@ class Board(models.Model):
         ("CISCE", "Council for the Indian School Certificate Examinations"),
     ]
 
-    name = models.CharField(max_length=10, unique=True)
+    name = models.CharField(max_length=20, unique=True)
     full_name = models.CharField(max_length=100)
     description = models.TextField(blank=True, default="")
     emoji = models.CharField(max_length=10, default="🎓")
@@ -87,6 +87,19 @@ class Subject(models.Model):
         ("french", "French"),
         ("sanskrit", "Sanskrit"),
         ("german", "German"),
+        ("evs", "Environmental Studies"),
+        ("social_science", "Social Science"),
+        ("physics", "Physics"),
+        ("chemistry", "Chemistry"),
+        ("biology", "Biology"),
+        ("computer_science", "Computer Science"),
+        ("economics", "Economics"),
+        ("accountancy", "Accountancy"),
+        ("business_studies", "Business Studies"),
+        ("political_science", "Political Science"),
+        ("psychology", "Psychology"),
+        ("sociology", "Sociology"),
+        ("physical_education", "Physical Education"),
     ]
 
     name = models.CharField(max_length=50)

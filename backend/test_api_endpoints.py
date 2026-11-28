@@ -71,7 +71,7 @@ def main():
 
     leaderboard_res = client.get("/api/rewards/leaderboard/")
     assert leaderboard_res.status_code == 200
-    print(f"[PASS] Leaderboard: status 200 OK")
+    print("[PASS] Leaderboard: status 200 OK")
 
     # 8. Exams
     mock_res = client.get("/api/exams/mock-tests/")

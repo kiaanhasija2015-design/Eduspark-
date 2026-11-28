@@ -164,7 +164,7 @@ export default function DailyChallenge({ navigate }: Props) {
   const currentQ: Question | undefined = challenge.questions[currentIndex]
 
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', padding: '40px 24px', maxWidth: 860, margin: '0 auto' }}>
+    <div className="page-shell page-shell--narrow" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 860 }}>
       <button
         onClick={() => navigate('landing')}
         style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted-foreground)', fontSize: 14, fontWeight: 500, marginBottom: 20, padding: 0 }}

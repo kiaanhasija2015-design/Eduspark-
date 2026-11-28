@@ -82,10 +82,10 @@ export default function AITutor({ navigate: _navigate }: Props) {
   }
 
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', display: 'flex', height: 'calc(100vh - 68px)' }}>
+    <div className="ai-tutor-layout" style={{ fontFamily: 'Poppins, sans-serif' }}>
       {/* Sidebar */}
       {sidebarOpen && (
-        <div style={{
+        <div className="ai-tutor-sidebar" style={{
           width: 260, flexShrink: 0, background: 'var(--card)',
           borderRight: '1px solid rgba(79,70,229,0.1)',
           display: 'flex', flexDirection: 'column', overflow: 'hidden',
@@ -170,7 +170,7 @@ export default function AITutor({ navigate: _navigate }: Props) {
                   display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18,
                 }}>🤖</div>
               )}
-              <div style={{ maxWidth: '70%' }}>
+              <div className="ai-tutor-bubble-wrap">
                 <div style={{
                   background: msg.role === 'user' ? 'linear-gradient(135deg, var(--primary), var(--secondary))' : 'white',
                   color: msg.role === 'user' ? 'white' : 'var(--foreground)',

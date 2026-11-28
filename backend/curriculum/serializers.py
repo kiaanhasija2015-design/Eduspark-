@@ -1,7 +1,7 @@
 """Serializers for curriculum data."""
 
 from rest_framework import serializers
-from .models import ClassLevel, Board, ClassBoard, Subject, SubjectSubsection, Chapter
+from .models import ClassLevel, Board, Subject, SubjectSubsection, Chapter
 
 
 class ClassLevelSerializer(serializers.ModelSerializer):

@@ -76,7 +76,7 @@ def chat_with_ai(user_message, chat_history=None, grade=None, board=None, subjec
         )
 
         return response.text
-    except Exception as e:
+    except Exception:
         return get_fallback_response(user_message)
 
 
@@ -204,7 +204,7 @@ def get_fallback_response(message):
     if any(w in lower for w in ["eduspark", "founder", "kiaan", "who created", "who made"]):
         return "Kiaan Hasija, an 11-year old child prodigy, is the founder, CEO, and executive director of EduSpark."
 
-    return f"""Great question! 🎯
+    return """Great question! 🎯
 
 I'd be happy to help you understand this topic. Let me break it down:
 

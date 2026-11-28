@@ -37,7 +37,7 @@ export default function Leaderboard({ navigate }: Props) {
   const rest = sorted.slice(3)
 
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', padding: '40px 24px', maxWidth: 900, margin: '0 auto' }}>
+    <div className="page-shell page-shell--narrow" style={{ fontFamily: 'Poppins, sans-serif' }}>
       <div style={{ textAlign: 'center', marginBottom: 40 }}>
         <h1 style={{ fontSize: 'clamp(28px, 4vw, 42px)', fontWeight: 800, color: 'var(--foreground)', letterSpacing: '-0.5px', marginBottom: 10 }}>
           🏆 <span className="gradient-text">Leaderboard</span>
@@ -70,7 +70,7 @@ export default function Leaderboard({ navigate }: Props) {
       </div>
 
       {/* Top 3 podium */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16, marginBottom: 28, alignItems: 'end' }}>
+      <div className="leaderboard-podium">
         {/* 2nd place */}
         <div className="section-card card-hover" style={{ textAlign: 'center', padding: '24px 16px', order: 0 }}>
           <div style={{ fontSize: 32, marginBottom: 4 }}>🥈</div>

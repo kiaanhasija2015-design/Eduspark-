@@ -2,7 +2,6 @@
 
 from rest_framework import serializers
 from .models import Badge, UserBadge, XPHistory
-from accounts.serializers import UserSerializer
 
 
 class BadgeSerializer(serializers.ModelSerializer):

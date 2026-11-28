@@ -1,6 +1,17 @@
 import { useState, useEffect } from 'react'
 import type { Page } from '../App'
-import { contentService, quizService, ContentBlock, Resource, Question } from '../api/services'
+import {
+  contentService,
+  quizService,
+  curriculumService,
+  ContentBlock,
+  Resource,
+  Question,
+  type Subject as ApiSubject,
+  type Chapter as ApiChapter,
+  type ChapterSectionKey,
+} from '../api/services'
+import SubjectCatalogGrid from '../components/SubjectCatalogGrid'
 
 interface Props {
   navigate: (p: Page) => void
@@ -306,31 +317,242 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
   const [contentBlocks, setContentBlocks] = useState<ContentBlock[]>(fallbackContentBlocks)
   const [resources, setResources] = useState<Resource[]>(fallbackResources)
   const [questionList, setQuestionList] = useState<Question[]>(fallbackQuestions)
+  const [importantQuestions, setImportantQuestions] = useState<Question[]>([])
+  const [chapterContentLoading, setChapterContentLoading] = useState(false)
 
   // AI Questionnaire generator states
-  const [topicInput, setTopicInput] = useState('Light and Reflection')
+  const [chapterTopics, setChapterTopics] = useState<ApiChapter[]>([])
+  const [selectedTopic, setSelectedTopic] = useState('')
+  const [topicsLoading, setTopicsLoading] = useState(false)
   const [selectedQType, setSelectedQType] = useState('all')
   const [isGenerating, setIsGenerating] = useState(false)
   const [quizAnswers, setQuizAnswers] = useState<Record<number, string>>({})
   const [showAnswerFor, setShowAnswerFor] = useState<Record<number, boolean>>({})
   const [savedNoteSuccess, setSavedNoteSuccess] = useState<string | null>(null)
+  const [dbSubjects, setDbSubjects] = useState<ApiSubject[]>([])
+  const [activeChapterId, setActiveChapterId] = useState<number | null>(null)
+  const [sectionMarks, setSectionMarks] = useState<
+    Record<number, Partial<Record<ChapterSectionKey, boolean>>>
+  >({})
+  const [sectionToggleLoading, setSectionToggleLoading] = useState(false)
+  const [chapterSidebarFilter, setChapterSidebarFilter] = useState<'all' | 'open' | 'done'>('all')
+
+  const tabToSection = (tab: typeof activeTab): ChapterSectionKey => {
+    if (tab === 'Information') return 'information'
+    if (tab === 'Sources') return 'sources'
+    if (tab === 'Questionnaire') return 'questionnaire'
+    return 'important'
+  }
+
+  const activeDbSubject = dbSubjects.find((s) => s.name === activeSubject)
+
+  const isRealChapterId = (id: number) => id > 0 && id < 9000
+
+  const isSectionDone = (chapterId: number | null, section: ChapterSectionKey) =>
+    !!(chapterId && sectionMarks[chapterId]?.[section])
+
+  const isChapterComplete = (chapterId: number) => {
+    const s = sectionMarks[chapterId]
+    return !!(s?.information && s?.sources && s?.important)
+  }
+
+  const loadSubjectSectionMarks = (subjectId: number) => {
+    contentService
+      .getSubjectChapterSectionsProgress(subjectId)
+      .then((data) => {
+        const next: Record<number, Partial<Record<ChapterSectionKey, boolean>>> = {}
+        for (const row of data.chapters) {
+          next[row.chapter_id] = { ...row.sections }
+        }
+        setSectionMarks((prev) => ({ ...prev, ...next }))
+      })
+      .catch(() => {})
+  }
+
+  const toggleCurrentTabDone = async () => {
+    if (!activeChapterId || !isRealChapterId(activeChapterId)) return
+    const section = tabToSection(activeTab)
+    const next = !isSectionDone(activeChapterId, section)
+    setSectionToggleLoading(true)
+    try {
+      const res = await contentService.setChapterSectionDone(activeChapterId, section, next)
+      setSectionMarks((prev) => ({
+        ...prev,
+        [activeChapterId]: {
+          ...(prev[activeChapterId] || {}),
+          [section]: next,
+        },
+      }))
+      if (activeDbSubject?.id) {
+        loadSubjectSectionMarks(activeDbSubject.id)
+        curriculumService.getMyCurriculum().then((data) => setDbSubjects(data.subjects)).catch(() => {})
+      }
+    } finally {
+      setSectionToggleLoading(false)
+    }
+  }
 
   useEffect(() => {
-    // Try to load live content from API if available
-    contentService
-      .getChapterInfo(1)
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) setContentBlocks(data)
-      })
-      .catch(() => {})
+    curriculumService.getMyCurriculum().then((data) => setDbSubjects(data.subjects)).catch(() => {})
+  }, [selectedClass, selectedBoard])
 
-    contentService
-      .getChapterResources(1)
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) setResources(data)
+  const fallbackChaptersForSubject = (subjectName: string): ApiChapter[] => {
+    const toChapter = (rows: { id: number; title: string }[], offset = 0): ApiChapter[] =>
+      rows.map((row, index) => ({
+        id: row.id,
+        title: row.title,
+        description: '',
+        chapter_number: offset + index + 1,
+        difficulty: 'medium',
+        estimated_time_minutes: 40,
+      }))
+
+    if (subjectName === 'Science') {
+      if (activeSubsection === 'Chemistry') return toChapter(chemistryChapters, 0)
+      if (activeSubsection === 'Biology') return toChapter(biologyChapters, 0)
+      return toChapter(physicsChapters, 0)
+    }
+    const mock = subjectsList.find((s) => s.name === subjectName)
+    if (mock?.topics?.length) {
+      return mock.topics.map((title, index) => ({
+        id: 9000 + index,
+        title,
+        description: '',
+        chapter_number: index + 1,
+        difficulty: 'medium',
+        estimated_time_minutes: 30,
+      }))
+    }
+    return []
+  }
+
+  useEffect(() => {
+    if (!activeSubject) {
+      setChapterTopics([])
+      setSelectedTopic('')
+      return
+    }
+
+    const row = dbSubjects.find((s) => s.name === activeSubject)
+    let cancelled = false
+    setTopicsLoading(true)
+
+    const applyTopics = (list: ApiChapter[]) => {
+      if (cancelled) return
+      setChapterTopics(list)
+      const firstId = list[0]?.id ?? null
+      setActiveChapterId((prev) => {
+        if (prev && list.some((c) => c.id === prev)) return prev
+        return firstId
       })
-      .catch(() => {})
-  }, [activeSubject])
+      setSelectedTopic(list[0]?.title ?? '')
+      setTopicsLoading(false)
+    }
+
+    if (!row?.id) {
+      applyTopics(fallbackChaptersForSubject(activeSubject))
+      return () => { cancelled = true }
+    }
+
+    curriculumService
+      .getChaptersForSubject(row.id)
+      .then((chapters) => {
+        let list = chapters
+        if (activeSubject === 'Science' && chapters.some((c) => c.subsection_name)) {
+          const filtered = chapters.filter(
+            (c) => !c.subsection_name || c.subsection_name === activeSubsection,
+          )
+          if (filtered.length) list = filtered
+        }
+        if (list.length === 0) {
+          applyTopics(fallbackChaptersForSubject(activeSubject))
+        } else {
+          applyTopics(list)
+        }
+      })
+      .catch(() => {
+        applyTopics(fallbackChaptersForSubject(activeSubject))
+      })
+
+    return () => { cancelled = true }
+  }, [activeSubject, activeSubsection, dbSubjects])
+
+  const resolveSubject = (name: string): SubjectItem => {
+    const mock = subjectsList.find((s) => s.name === name)
+    if (mock) return mock
+    const row = dbSubjects.find((s) => s.name === name)
+    if (row) {
+      return {
+        name: row.name,
+        icon: row.icon,
+        chapters: row.total_chapters,
+        progress: 0,
+        color: row.color,
+        gradient: row.gradient,
+        topics: [],
+      }
+    }
+    return subjectsList[0]
+  }
+
+  const gridSubjects: SubjectItem[] = dbSubjects.length
+    ? dbSubjects.map((row) => ({
+        name: row.name,
+        icon: row.icon,
+        chapters: row.total_chapters,
+        progress: row.progress_percentage ?? 0,
+        color: row.color,
+        gradient: row.gradient,
+        topics: [],
+      }))
+    : subjectsList
+
+  useEffect(() => {
+    if (!activeDbSubject?.id) return
+    loadSubjectSectionMarks(activeDbSubject.id)
+  }, [activeSubject, activeDbSubject?.id])
+
+  useEffect(() => {
+    if (!activeChapterId || !isRealChapterId(activeChapterId)) {
+      setContentBlocks([])
+      setResources([])
+      setImportantQuestions([])
+      return
+    }
+    let cancelled = false
+    setChapterContentLoading(true)
+
+    const load = () =>
+      Promise.allSettled([
+        contentService.getChapterInfo(activeChapterId),
+        contentService.getChapterResources(activeChapterId),
+        quizService.getImportantQuestions(activeChapterId),
+      ]).then((results) => {
+        if (cancelled) return
+        const info = results[0].status === 'fulfilled' ? results[0].value : []
+        const res = results[1].status === 'fulfilled' ? results[1].value : []
+        const important = results[2].status === 'fulfilled' ? results[2].value : []
+        setContentBlocks(Array.isArray(info) ? info : [])
+        setResources(Array.isArray(res) ? res : [])
+        setImportantQuestions(Array.isArray(important) ? important : [])
+        return (Array.isArray(info) ? info.length : 0) > 0
+      })
+
+    load()
+      .then((hasInfo) => {
+        if (cancelled || hasInfo) return
+        window.setTimeout(() => {
+          if (!cancelled) void load()
+        }, 2500)
+      })
+      .finally(() => {
+        if (!cancelled) setChapterContentLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeChapterId])
 
   const handleGenerateQuestions = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -339,7 +561,7 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
       const questions = await quizService.generateAIQuiz({
         grade: selectedClass,
         board: selectedBoard,
-        topic: topicInput,
+        topic: selectedTopic,
         question_type: selectedQType === 'all' ? 'mcq' : selectedQType,
         num_questions: 5,
       })
@@ -374,15 +596,154 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
 
   // Active Subject Detail View
   if (activeSubject) {
-    const subject = subjectsList.find((s) => s.name === activeSubject)!
+    const subject = resolveSubject(activeSubject)
+    const dbRow = activeDbSubject
+  const heroProgress = dbRow?.progress_percentage ?? subject.progress
+    const heroChapterCount =
+      chapterTopics.length > 0 ? chapterTopics.length : dbRow?.total_chapters ?? subject.chapters
     const isScience = subject.name.toLowerCase() === 'science'
 
-    let currentChapters = physicsChapters
-    if (activeSubsection === 'Chemistry') currentChapters = chemistryChapters
-    if (activeSubsection === 'Biology') currentChapters = biologyChapters
+    const sidebarChapters = chapterTopics.filter((ch) => {
+      if (chapterSidebarFilter === 'all') return true
+      if (chapterSidebarFilter === 'done') return isChapterComplete(ch.id)
+      return !isChapterComplete(ch.id)
+    })
+
+    const activeChapterTitle =
+      chapterTopics.find((c) => c.id === activeChapterId)?.title ?? 'Select a chapter'
+
+    const renderChapterSidebar = () => (
+      <div>
+        <div className="section-card" style={{ padding: 22, borderRadius: 20, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, color: 'var(--foreground)' }}>
+              {isScience ? `${activeSubsection} chapters` : 'Chapters'}
+            </h3>
+            <select
+              value={chapterSidebarFilter}
+              onChange={(e) => setChapterSidebarFilter(e.target.value as typeof chapterSidebarFilter)}
+              style={{
+                fontSize: 11,
+                padding: '4px 8px',
+                borderRadius: 8,
+                border: '1px solid rgba(79,70,229,0.2)',
+                background: 'var(--card)',
+                color: 'var(--foreground)',
+              }}
+            >
+              <option value="all">All</option>
+              <option value="open">Not done</option>
+              <option value="done">Completed</option>
+            </select>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {topicsLoading && (
+              <div style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>Loading chapters…</div>
+            )}
+            {!topicsLoading && sidebarChapters.length === 0 && (
+              <div style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>No chapters match this filter.</div>
+            )}
+            {sidebarChapters.map((ch) => {
+              const selected = ch.id === activeChapterId
+              const marks = sectionMarks[ch.id]
+              const tabsDone = ['information', 'sources', 'important'].filter(
+                (k) => marks?.[k as ChapterSectionKey],
+              ).length
+              return (
+                <button
+                  type="button"
+                  key={ch.id}
+                  onClick={() => {
+                    setActiveChapterId(ch.id)
+                    setSelectedTopic(ch.title)
+                  }}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    background: selected ? 'rgba(79,70,229,0.08)' : 'var(--background)',
+                    border: `1px solid ${selected ? 'var(--primary)' : 'rgba(79,70,229,0.08)'}`,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    fontFamily: 'Poppins, sans-serif',
+                    width: '100%',
+                  }}
+                >
+                  <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--foreground)' }}>
+                    {ch.chapter_number}. {ch.title}
+                    {isChapterComplete(ch.id) ? ' ✓' : ''}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                    {(['information', 'sources', 'important'] as const).map((key) => {
+                      const on = marks?.[key]
+                      const label = key === 'information' ? 'Info' : key === 'sources' ? 'Sources' : 'Important'
+                      return (
+                        <span
+                          key={key}
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            padding: '2px 6px',
+                            borderRadius: 6,
+                            background: on ? 'rgba(34,197,94,0.15)' : 'rgba(79,70,229,0.06)',
+                            color: on ? '#16A34A' : 'var(--text-subtle)',
+                          }}
+                        >
+                          {on ? '✓' : '○'} {label}
+                        </span>
+                      )
+                    })}
+                    <span style={{ fontSize: 10, color: 'var(--text-subtle)' }}>{tabsDone}/3 tabs</span>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    )
+
+    const renderSectionMarkBar = () => {
+      const section = tabToSection(activeTab)
+      const done = isSectionDone(activeChapterId, section)
+      const canPersist = activeChapterId && isRealChapterId(activeChapterId)
+      return (
+        <div
+          className="section-card"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12,
+            padding: '14px 18px',
+            borderRadius: 14,
+            marginBottom: 20,
+            border: '1px solid rgba(79,70,229,0.12)',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted-foreground)' }}>Current chapter</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--foreground)' }}>{activeChapterTitle}</div>
+          </div>
+          <button
+            type="button"
+            className={done ? 'btn-secondary' : 'btn-primary'}
+            disabled={!canPersist || sectionToggleLoading}
+            onClick={() => void toggleCurrentTabDone()}
+            style={{ fontSize: 13, padding: '10px 18px' }}
+          >
+            {sectionToggleLoading
+              ? 'Saving…'
+              : done
+                ? `Undo “${activeTab}” done`
+                : `Mark “${activeTab}” as done`}
+          </button>
+        </div>
+      )
+    }
 
     return (
-      <div style={{ fontFamily: 'Poppins, sans-serif', padding: '36px 24px', maxWidth: 1140, margin: '0 auto' }}>
+      <div className="page-shell" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 1140 }}>
         {/* Navigation Bar */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
           <button
@@ -443,8 +804,8 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
               {subject.name}
             </h1>
             <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', color: 'rgba(255,255,255,0.9)', fontSize: 14 }}>
-              <div><span style={{ fontWeight: 700 }}>{subject.chapters}</span> Chapters</div>
-              <div><span style={{ fontWeight: 700 }}>{subject.progress}%</span> Completed</div>
+              <div><span style={{ fontWeight: 700 }}>{heroChapterCount}</span> Chapters</div>
+              <div><span style={{ fontWeight: 700 }}>{heroProgress}%</span> Completed</div>
               <div><span style={{ fontWeight: 700 }}>Topics:</span> {subject.topics.join(' · ')}</div>
             </div>
           </div>
@@ -522,7 +883,11 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
             { id: 'Sources', label: '📥 Sources & Books', desc: 'PDFs, Worksheets & Animations' },
             { id: 'Questionnaire', label: '🎯 AI Questionnaire', desc: 'Custom AI Questions' },
             { id: 'Important', label: '⭐ Important Questions', desc: 'Exam High-Yield' },
-          ].map((t) => (
+          ].map((t) => {
+            const tabSection = tabToSection(t.id as typeof activeTab)
+            const tabDone =
+              activeChapterId && isSectionDone(activeChapterId, tabSection)
+            return (
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id as any)}
@@ -539,9 +904,10 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
                 transition: 'all 0.2s',
               }}
             >
+              {tabDone ? '✓ ' : ''}
               {t.label}
             </button>
-          ))}
+          )})}
         </div>
 
         {/* Tab 1: INFORMATION */}
@@ -549,6 +915,15 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 24 }}>
             {/* Left Content Blocks */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {renderSectionMarkBar()}
+              {chapterContentLoading && (
+                <div style={{ fontSize: 14, color: 'var(--muted-foreground)' }}>Loading chapter content…</div>
+              )}
+              {!chapterContentLoading && contentBlocks.length === 0 && (
+                <div className="section-card" style={{ padding: 20, borderRadius: 16 }}>
+                  Loading study material for this chapter… refresh in a few seconds if this stays empty.
+                </div>
+              )}
               {contentBlocks.map((b) => (
                 <div
                   key={b.id}
@@ -636,36 +1011,7 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
 
             {/* Right Chapters Sidebar */}
             <div>
-              <div className="section-card" style={{ padding: 22, borderRadius: 20, marginBottom: 20 }}>
-                <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 16px', color: 'var(--foreground)' }}>
-                  {activeSubsection} Chapters
-                </h3>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {currentChapters.map((ch, idx) => (
-                    <div
-                      key={ch.id}
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: 12,
-                        background: idx === 0 ? 'rgba(79,70,229,0.08)' : 'var(--background)',
-                        border: `1px solid ${idx === 0 ? 'var(--primary)' : 'rgba(79,70,229,0.08)'}`,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--foreground)' }}>
-                        {idx + 1}. {ch.title}
-                      </div>
-                      <div style={{ display: 'flex', gap: 8, marginTop: 4, fontSize: 11, color: 'var(--text-subtle)' }}>
-                        <span>⏱ {ch.time}</span>
-                        <span>·</span>
-                        <span style={{ color: ch.difficulty === 'Hard' ? '#EF4444' : '#10B981', fontWeight: 600 }}>
-                          {ch.difficulty}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              {renderChapterSidebar()}
 
               {/* Quick Exam Preparation Link */}
               <div
@@ -698,10 +1044,17 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
 
         {/* Tab 2: SOURCES & BOOKS */}
         {activeTab === 'Sources' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 24 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {renderSectionMarkBar()}
             <div style={{ fontSize: 14, color: 'var(--muted-foreground)', marginBottom: 8 }}>
               Curated official board textbooks, PDF study notes, interactive animations, and worksheets:
             </div>
+            {!chapterContentLoading && resources.length === 0 && (
+              <div className="section-card" style={{ padding: 20, borderRadius: 16 }}>
+                No resources for this chapter yet.
+              </div>
+            )}
             {resources.map((r) => (
               <div
                 key={r.id}
@@ -766,12 +1119,15 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
                 </a>
               </div>
             ))}
+            </div>
+            <div>{renderChapterSidebar()}</div>
           </div>
         )}
 
         {/* Tab 3: QUESTIONNAIRE (AI-POWERED) */}
         {activeTab === 'Questionnaire' && (
           <div>
+            {renderSectionMarkBar()}
             {/* AI Generation Form */}
             <div
               className="section-card"
@@ -790,21 +1146,31 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
                     AI Questionnaire Engine
                   </h3>
                   <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                    AI asks questions tailored to Grade {selectedClass}, {selectedBoard} Board, and your chosen topic.
+                    Questions for Class {selectedClass}, {selectedBoard}
+                    {activeSubject ? ` · ${activeSubject}` : ''}. Pick a chapter or unit from your curriculum.
                   </div>
                 </div>
               </div>
 
-              <form onSubmit={handleGenerateQuestions} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr auto', gap: 14, alignItems: 'center' }}>
+              <form
+                onSubmit={handleGenerateQuestions}
+                className="questionnaire-form"
+                style={{ display: 'grid', gridTemplateColumns: '2fr 1fr auto', gap: 14, alignItems: 'center' }}
+              >
                 <div>
                   <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--muted-foreground)', marginBottom: 4 }}>
-                    Topic entered by user
+                    Topic / chapter
                   </label>
-                  <input
-                    value={topicInput}
-                    onChange={(e) => setTopicInput(e.target.value)}
-                    placeholder="e.g. Spherical Mirrors and Snell's Law"
+                  <select
+                    value={selectedTopic}
+                    onChange={(e) => {
+                      const title = e.target.value
+                      setSelectedTopic(title)
+                      const ch = chapterTopics.find((c) => c.title === title)
+                      if (ch) setActiveChapterId(ch.id)
+                    }}
                     required
+                    disabled={topicsLoading || chapterTopics.length === 0}
                     style={{
                       width: '100%',
                       padding: '10px 14px',
@@ -816,7 +1182,17 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
                       fontSize: 14,
                       outline: 'none',
                     }}
-                  />
+                  >
+                    {topicsLoading && <option value="">Loading topics…</option>}
+                    {!topicsLoading && chapterTopics.length === 0 && (
+                      <option value="">No chapters for this subject yet</option>
+                    )}
+                    {chapterTopics.map((ch) => (
+                      <option key={ch.id} value={ch.title}>
+                        {ch.chapter_number}. {ch.title}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -850,7 +1226,7 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
                 <div style={{ alignSelf: 'flex-end' }}>
                   <button
                     type="submit"
-                    disabled={isGenerating}
+                    disabled={isGenerating || !selectedTopic}
                     className="btn-primary"
                     style={{ padding: '11px 24px', fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap' }}
                   >
@@ -999,12 +1375,22 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
 
         {/* Tab 4: IMPORTANT QUESTIONS */}
         {activeTab === 'Important' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 24 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {renderSectionMarkBar()}
             <div style={{ fontSize: 14, color: 'var(--muted-foreground)' }}>
               Board frequently asked questions and high-yield HOTS problems with verified model answers:
             </div>
-            {fallbackQuestions.filter((q) => q.difficulty === 'hard' || q.question_type === 'hots').map((q, i) => (
-              <div key={i} className="section-card" style={{ padding: 24, borderRadius: 18, border: '1px solid rgba(79,70,229,0.1)' }}>
+            {chapterContentLoading && (
+              <div style={{ fontSize: 14, color: 'var(--muted-foreground)' }}>Loading important questions…</div>
+            )}
+            {!chapterContentLoading && importantQuestions.length === 0 && (
+              <div className="section-card" style={{ padding: 20, borderRadius: 16 }}>
+                No important questions stored for this chapter yet.
+              </div>
+            )}
+            {importantQuestions.map((q, i) => (
+              <div key={q.id ?? i} className="section-card" style={{ padding: 24, borderRadius: 18, border: '1px solid rgba(79,70,229,0.1)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
                   <span style={{ fontSize: 12, fontWeight: 700, color: '#EF4444', background: 'rgba(239,68,68,0.1)', padding: '2px 8px', borderRadius: 6 }}>
                     ⭐ High Frequency Exam Question
@@ -1025,6 +1411,8 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
                 </div>
               </div>
             ))}
+            </div>
+            <div>{renderChapterSidebar()}</div>
           </div>
         )}
       </div>
@@ -1033,7 +1421,7 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
 
   // All Subjects Grid View (Menu with all 10 subjects)
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', padding: '48px 24px', maxWidth: 1140, margin: '0 auto' }}>
+    <div className="page-shell" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 1140 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 36, flexWrap: 'wrap', gap: 16 }}>
         <div>
           <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--primary)', letterSpacing: 2, textTransform: 'uppercase', marginBottom: 8 }}>
@@ -1046,68 +1434,20 @@ export default function Subjects({ navigate, selectedClass, selectedBoard }: Pro
             Choose a subject to explore chapter explanations, formulas, worksheets, and AI questionnaires.
           </p>
         </div>
-        <button className="btn-secondary" style={{ fontSize: 14 }} onClick={() => navigate('classes')}>
-          Change Class
+        <button type="button" className="btn-secondary" style={{ fontSize: 14 }} onClick={() => navigate('classes')}>
+          View class overview
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 20 }}>
-        {subjectsList.map((s) => (
-          <button
-            key={s.name}
-            onClick={() => setActiveSubject(s.name)}
-            className="card-hover"
-            style={{
-              background: 'var(--card)',
-              border: '1px solid rgba(79,70,229,0.08)',
-              borderRadius: 22,
-              padding: 0,
-              cursor: 'pointer',
-              overflow: 'hidden',
-              textAlign: 'left',
-              boxShadow: '0 4px 20px rgba(79,70,229,0.05)',
-              fontFamily: 'Poppins, sans-serif',
-            }}
-          >
-            {/* Gradient Header */}
-            <div
-              style={{
-                background: s.gradient,
-                padding: '24px 24px 20px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-              }}
-            >
-              <div style={{ fontSize: 40 }}>{s.icon}</div>
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.2)',
-                  color: 'white',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: '4px 10px',
-                  borderRadius: 8,
-                }}
-              >
-                {s.chapters} chapters
-              </div>
-            </div>
-
-            <div style={{ padding: '18px 20px' }}>
-              <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--foreground)', marginBottom: 4 }}>{s.name}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginBottom: 14 }}>{s.topics.join(' · ')}</div>
-              {/* Progress bar */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ flex: 1, height: 6, background: 'var(--muted)', borderRadius: 100, overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: `${s.progress}%`, background: s.gradient, borderRadius: 100 }} />
-                </div>
-                <span style={{ fontSize: 12, fontWeight: 700, color: s.color }}>{s.progress}%</span>
-              </div>
-            </div>
-          </button>
-        ))}
-      </div>
+      {dbSubjects.length > 0 ? (
+        <SubjectCatalogGrid
+          subjects={dbSubjects}
+          onSubjectsChange={setDbSubjects}
+          onOpenSubject={(s) => setActiveSubject(s.name)}
+        />
+      ) : (
+        <p style={{ color: 'var(--muted-foreground)' }}>Loading your subjects…</p>
+      )}
     </div>
   )
 }

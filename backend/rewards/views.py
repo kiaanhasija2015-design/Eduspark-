@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 
 from accounts.models import StudentProfile
-from .models import Badge, UserBadge, XPHistory
+from .models import Badge, XPHistory
 from .serializers import BadgeSerializer, XPHistorySerializer, LeaderboardEntrySerializer
 
 
@@ -46,16 +46,14 @@ def badge_list(request):
 def leaderboard(request):
     """Get top students leaderboard."""
     sort_by = request.query_params.get("sort", "xp")
-    period = request.query_params.get("period", "all")
+    order_field = {
+        "coins": "-coins",
+        "streak": "-daily_streak",
+    }.get(sort_by, "-xp_points")
 
     profiles = StudentProfile.objects.select_related(
         "user", "class_level"
-    ).order_by("-xp_points")[:50]
-
-    if sort_by == "coins":
-        profiles = profiles.order_by("-coins")
-    elif sort_by == "streak":
-        profiles = profiles.order_by("-daily_streak")
+    ).order_by(order_field)[:50]
 
     entries = []
     for i, profile in enumerate(profiles, 1):

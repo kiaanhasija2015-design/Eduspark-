@@ -2,13 +2,13 @@
 Seed script to populate initial curriculum, content, questions, badges, and demo data.
 """
 
-from datetime import date, timedelta
 from django.core.management.base import BaseCommand
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from accounts.models import StudentProfile
 from curriculum.models import ClassLevel, Board, ClassBoard, Subject, SubjectSubsection, Chapter
+from curriculum.population import populate_curriculum
 from content.models import ContentBlock, Resource, SavedNote, UserProgress
 from quiz.models import Question, DailyChallenge
 from rewards.models import Badge
@@ -48,85 +48,10 @@ class Command(BaseCommand):
         student_user.set_password("student123")
         student_user.save()
 
-        # 2. Create Classes 1 to 10
-        class_palette = [
-            ("#3B82F6", "rgba(59,130,246,0.1)", "🎒"),
-            ("#10B981", "rgba(16,185,129,0.1)", "✏️"),
-            ("#F59E0B", "rgba(245,158,11,0.1)", "🎨"),
-            ("#8B5CF6", "rgba(139,92,246,0.1)", "📐"),
-            ("#EC4899", "rgba(236,72,153,0.1)", "🔬"),
-            ("#06B6D4", "rgba(6,182,212,0.1)", "🌍"),
-            ("#14B8A6", "rgba(20,184,166,0.1)", "💡"),
-            ("#F97316", "rgba(249,115,22,0.1)", "🚀"),
-            ("#6366F1", "rgba(99,102,241,0.1)", "🔭"),
-            ("#4F46E5", "rgba(79,70,229,0.1)", "🎓"),
-        ]
-
-        class_levels = {}
-        for num in range(1, 11):
-            color, bg_color, emoji = class_palette[num - 1]
-            cl, _ = ClassLevel.objects.update_or_create(
-                number=num,
-                defaults={
-                    "name": f"Class {num}",
-                    "emoji": emoji,
-                    "color": color,
-                    "bg_color": bg_color,
-                    "is_active": True,
-                },
-            )
-            class_levels[num] = cl
-
-        self.stdout.write(f"[OK] Created {len(class_levels)} classes")
-
-        # 3. Create Boards
-        boards_data = [
-            ("CBSE", "Central Board of Secondary Education", "National standard curriculum with NCERT alignment", "🇮🇳", "#3B82F6", "linear-gradient(135deg, #3B82F6, #1D4ED8)", "12.5M"),
-            ("ICSE", "Indian Certificate of Secondary Education", "Comprehensive, application-focused curriculum", "🏛️", "#8B5CF6", "linear-gradient(135deg, #8B5CF6, #6D28D9)", "2.8M"),
-            ("IGCSE", "International General Certificate of Secondary Education", "Cambridge global curriculum framework", "🌐", "#10B981", "linear-gradient(135deg, #10B981, #047857)", "850K"),
-            ("CISCE", "Council for the Indian School Certificate Examinations", "In-depth class 10 council certification", "📜", "#F59E0B", "linear-gradient(135deg, #F59E0B, #D97706)", "3.1M"),
-            ("IB", "International Baccalaureate", "Inquiry-based international diploma program", "🌟", "#EC4899", "linear-gradient(135deg, #EC4899, #BE185D)", "450K"),
-        ]
-
-        boards = {}
-        for code, full_name, desc, emoji, col, grad, count in boards_data:
-            b, _ = Board.objects.update_or_create(
-                name=code,
-                defaults={
-                    "full_name": full_name,
-                    "description": desc,
-                    "emoji": emoji,
-                    "color": col,
-                    "gradient": grad,
-                    "student_count": count,
-                    "is_active": True,
-                },
-            )
-            boards[code] = b
-
-        self.stdout.write(f"[OK] Created {len(boards)} boards")
-
-        # 4. Map Class-Boards:
-        # Classes 1-9: CBSE, ICSE, IGCSE
-        # Class 10: CBSE, CISCE, IB
-        class_boards = []
-        for num in range(1, 10):
-            cl = class_levels[num]
-            for b_code in ["CBSE", "ICSE", "IGCSE"]:
-                cb, _ = ClassBoard.objects.get_or_create(
-                    class_level=cl, board=boards[b_code], defaults={"is_active": True}
-                )
-                class_boards.append(cb)
-
-        # Class 10
-        cl10 = class_levels[10]
-        for b_code in ["CBSE", "CISCE", "IB"]:
-            cb, _ = ClassBoard.objects.get_or_create(
-                class_level=cl10, board=boards[b_code], defaults={"is_active": True}
-            )
-            class_boards.append(cb)
-
-        self.stdout.write(f"[OK] Created {len(class_boards)} class-board configurations")
+        # 2–4. Full curriculum (classes 1–12, boards, subjects)
+        seeded = populate_curriculum(stdout=self.stdout, placeholder_chapters=5)
+        class_levels = seeded["class_levels"]
+        boards = seeded["boards"]
 
         # Set default profile for student
         student_profile, _ = StudentProfile.objects.get_or_create(
@@ -144,51 +69,22 @@ class Command(BaseCommand):
                 "total_chapters_completed": 4,
             },
         )
+        student_profile.class_level = class_levels[10]
+        student_profile.board = boards["CBSE"]
+        student_profile.bio = (
+            "Class X CBSE student who likes optics, chemical reactions, and short daily quizzes."
+        )
+        student_profile.class_number = 10
+        student_profile.class_roman = "X"
+        student_profile.board_code = "CBSE"
+        student_profile.stream = "Science"
+        student_profile.favourite_subject = "Science"
+        student_profile.study_goal = "Board exams"
+        student_profile.save()
 
-        # 5. Create Subjects for key ClassBoards (especially Class 10 CBSE as showcase, plus Class 9 CBSE)
-        subjects_spec = [
-            ("Science", "science", "🔬", "#06B6D4", "linear-gradient(135deg, #06B6D4, #0891B2)", "Physics, Chemistry, and Biology fundamentals", 16),
-            ("Mathematics", "maths", "📐", "#3B82F6", "linear-gradient(135deg, #3B82F6, #1D4ED8)", "Algebra, Geometry, Trigonometry, and Statistics", 15),
-            ("Hindi", "hindi", "🇮🇳", "#F59E0B", "linear-gradient(135deg, #F59E0B, #D97706)", "Vyakaran, Kshitij, Kritika, and creative writing", 12),
-            ("English", "english", "📖", "#8B5CF6", "linear-gradient(135deg, #8B5CF6, #6D28D9)", "First Flight, Footprints without Feet, and Grammar", 14),
-            ("History", "history", "🏛️", "#EC4899", "linear-gradient(135deg, #EC4899, #BE185D)", "India and the Contemporary World, Timelines", 8),
-            ("Geography", "geography", "🌍", "#10B981", "linear-gradient(135deg, #10B981, #047857)", "Contemporary India, Resources, Agriculture, Maps", 7),
-            ("Spanish", "spanish", "🇪🇸", "#F97316", "linear-gradient(135deg, #F97316, #C2410C)", "Spanish vocabulary, conjugations, and conversation", 10),
-            ("French", "french", "🇫🇷", "#6366F1", "linear-gradient(135deg, #6366F1, #4338CA)", "Entre Jeunes, French grammar, and comprehension", 10),
-            ("Sanskrit", "sanskrit", "🪷", "#EAB308", "linear-gradient(135deg, #EAB308, #A16207)", "Shemushi, Vyakaranavithi, Subhashitani", 8),
-            ("German", "german", "🇩🇪", "#14B8A6", "linear-gradient(135deg, #14B8A6, #0F766E)", "Wir Grundstufe, German vocabulary and dialog", 10),
-        ]
-
-        target_cbs = [
-            ClassBoard.objects.get(class_level=class_levels[10], board=boards["CBSE"]),
-            ClassBoard.objects.get(class_level=class_levels[9], board=boards["CBSE"]),
-            ClassBoard.objects.get(class_level=class_levels[10], board=boards["CISCE"]),
-        ]
-
-        created_subjects = {}
-        for cb in target_cbs:
-            for idx, (s_name, s_type, s_icon, s_col, s_grad, s_desc, s_chap) in enumerate(subjects_spec):
-                subj, _ = Subject.objects.update_or_create(
-                    class_board=cb,
-                    name=s_name,
-                    defaults={
-                        "subject_type": s_type,
-                        "icon": s_icon,
-                        "color": s_col,
-                        "gradient": s_grad,
-                        "description": s_desc,
-                        "total_chapters": s_chap,
-                        "order": idx,
-                        "is_active": True,
-                    },
-                )
-                created_subjects[(cb.id, s_type)] = subj
-
-        self.stdout.write("[OK] Created subjects across Class 10 & 9 CBSE/CISCE")
-
-        # 6. For Class 10 CBSE Science: Create Subsections (Physics, Chemistry, Biology)
+        # 5–6. Showcase: Class 10 CBSE Science subsections
         cb10_cbse = ClassBoard.objects.get(class_level=class_levels[10], board=boards["CBSE"])
-        science_10 = created_subjects[(cb10_cbse.id, "science")]
+        science_10 = Subject.objects.get(class_board=cb10_cbse, name="Science")
 
         physics_sub, _ = SubjectSubsection.objects.get_or_create(
             subject=science_10,
@@ -532,7 +428,7 @@ class Command(BaseCommand):
         sample_papers_data = [
             ("CBSE Class 10 Science Official Sample Paper 2024-25", class_levels[10], boards["CBSE"], science_10, 2025, "sample", "https://cbseacademic.nic.in/sqp_classx_2024-25.html", "https://cbseacademic.nic.in/ms_classx_2024-25.html", "1.8 MB", "CBSE released official SQP with marking scheme solutions."),
             ("CBSE Class 10 Science Previous Year Board Paper 2024", class_levels[10], boards["CBSE"], science_10, 2024, "pyq", "https://cbse.gov.in/cbsenew/question-paper.html", "https://cbse.gov.in/cbsenew/marking-scheme.html", "2.1 MB", "Actual CBSE 2024 board question paper Set 1/2/3."),
-            ("ICSE Class 9 Science Specimen Question Paper 2024", class_levels[9], boards["CBSE"], created_subjects[(target_cbs[1].id, "science")], 2024, "sample", "https://cisce.org/specimen-question-papers-class-x/", "", "1.5 MB", "Council specimen question paper with blueprint."),
+            ("ICSE Class 9 Science Specimen Question Paper 2024", class_levels[9], boards["CBSE"], Subject.objects.get(class_board__class_level=class_levels[9], class_board__board=boards["CBSE"], name="Science"), 2024, "sample", "https://cisce.org/specimen-question-papers-class-x/", "", "1.5 MB", "Council specimen question paper with blueprint."),
         ]
 
         for p_title, p_cl, p_bd, p_subj, p_yr, p_type, p_pdf, p_sol, p_sz, p_desc in sample_papers_data:

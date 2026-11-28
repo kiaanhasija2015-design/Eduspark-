@@ -5,22 +5,32 @@ from .models import Question, QuizAttempt, QuizAnswer, DailyChallenge
 
 
 class QuestionSerializer(serializers.ModelSerializer):
-    subject_name = serializers.CharField(source="subject.name", read_only=True)
-    chapter_title = serializers.CharField(source="chapter.title", read_only=True, default=None)
+    subject_name = serializers.SerializerMethodField()
+    chapter_title = serializers.SerializerMethodField()
 
     class Meta:
         model = Question
         fields = [
             "id", "question_type", "difficulty", "text", "options",
-            "explanation", "subject_name", "chapter_title", "xp_reward",
+            "correct_answer", "explanation", "subject_name", "chapter_title", "xp_reward",
         ]
-        # Don't expose correct_answer in list views
+
+    def get_subject_name(self, obj):
+        if not getattr(obj, "subject_id", None):
+            return None
+        return obj.subject.name
+
+    def get_chapter_title(self, obj):
+        if not getattr(obj, "chapter_id", None):
+            return None
+        return obj.chapter.title
 
 
 class QuestionWithAnswerSerializer(QuestionSerializer):
-    """Includes correct answer - only used after submission."""
+    """Includes correct answer. Kept for quiz result responses."""
+
     class Meta(QuestionSerializer.Meta):
-        fields = QuestionSerializer.Meta.fields + ["correct_answer"]
+        fields = QuestionSerializer.Meta.fields
 
 
 class SubmitAnswerSerializer(serializers.Serializer):

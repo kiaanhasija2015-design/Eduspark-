@@ -1,13 +1,11 @@
 """Views for exam preparation, mock tests, attempts, and sample papers."""
 
-from django.db.models import Avg, Count, Max, Q, Sum
-from django.utils import timezone
+from django.db.models import Avg, Max
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from quiz.models import Question
 from .models import ExamAttempt, MockTest, SamplePaper
 from .serializers import (
     ExamAttemptSerializer,

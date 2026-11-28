@@ -103,7 +103,7 @@ export default function SavedNotes({ navigate }: Props) {
   )
 
   return (
-    <div style={{ fontFamily: 'Poppins, sans-serif', padding: '40px 24px', maxWidth: 1100, margin: '0 auto' }}>
+    <div className="page-shell" style={{ fontFamily: 'Poppins, sans-serif', maxWidth: 1100 }}>
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32, flexWrap: 'wrap', gap: 16 }}>
         <div>
