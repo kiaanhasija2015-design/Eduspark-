@@ -27,7 +27,9 @@ def recompute_chapter_progress(user, chapter: Chapter) -> UserProgress:
     if record.is_completed and not record.completed_at:
         record.completed_at = timezone.now()
         if hasattr(user, "profile"):
-            user.profile.add_xp(25)
+            from rewards.xp_utils import award_xp
+
+            award_xp(user, 25, "chapter", chapter.title)
             user.profile.total_chapters_completed += 1
             user.profile.save(update_fields=["total_chapters_completed"])
     if not record.is_completed:

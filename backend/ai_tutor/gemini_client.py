@@ -4,7 +4,68 @@ Handles chat, explanations, quiz generation, and revision notes.
 """
 
 import json
+import time
+
 from django.conf import settings
+
+
+def _gemini_models():
+    models = [getattr(settings, "GEMINI_MODEL", "")] + list(
+        getattr(settings, "GEMINI_MODEL_FALLBACKS", [])
+    )
+    seen = set()
+    ordered = []
+    for model in models:
+        name = (model or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        ordered.append(name)
+    return ordered or ["gemini-3.8-flash"]
+
+
+def generate_gemini_text(prompt, *, system_instruction=None, temperature=0.7, max_output_tokens=2048):
+    """Call Gemini with model fallbacks and short retries on transient errors."""
+    return generate_gemini_contents(
+        prompt,
+        system_instruction=system_instruction,
+        temperature=temperature,
+        max_output_tokens=max_output_tokens,
+    )
+
+
+def generate_gemini_contents(contents, *, system_instruction=None, temperature=0.7, max_output_tokens=2048):
+    """Call Gemini with model fallbacks and short retries on transient errors."""
+    client = get_gemini_client()
+    if not client:
+        return None
+
+    config = {"temperature": temperature, "max_output_tokens": max_output_tokens}
+    if system_instruction:
+        config["system_instruction"] = system_instruction
+
+    for model in _gemini_models():
+        for attempt in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=config,
+                )
+                text = (response.text or "").strip()
+                if text:
+                    return text
+            except Exception as exc:
+                message = str(exc).lower()
+                transient = any(
+                    token in message
+                    for token in ("503", "unavailable", "high demand", "429", "rate")
+                )
+                if transient and attempt == 0:
+                    time.sleep(1.2)
+                    continue
+                break
+    return None
 
 
 def get_gemini_client():
@@ -65,74 +126,107 @@ def chat_with_ai(user_message, chat_history=None, grade=None, board=None, subjec
 
         contents.append({"role": "user", "parts": [{"text": user_message}]})
 
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=contents,
-            config={
-                "system_instruction": context,
-                "temperature": 0.7,
-                "max_output_tokens": 2048,
-            },
+        text = generate_gemini_contents(
+            contents,
+            system_instruction=context,
+            temperature=0.7,
+            max_output_tokens=2048,
         )
-
-        return response.text
+        if text:
+            return text
     except Exception:
-        return get_fallback_response(user_message)
+        pass
+    return get_fallback_response(user_message)
+
+
+def _clean_question_text(text):
+    import re
+
+    cleaned = str(text or "").strip()
+    cleaned = re.sub(r"^\[[^\]]+\]\s*", "", cleaned)
+    cleaned = cleaned.replace("«", "").replace("»", "")
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned.strip()
+
+
+def resolve_mcq_correct_answer(options, raw_correct):
+    """Map Gemini's 0-based index (or option text) to the stored answer string."""
+    if not options:
+        return str(raw_correct).strip()
+    if isinstance(raw_correct, int):
+        idx = raw_correct
+    else:
+        text = str(raw_correct).strip()
+        if text.isdigit():
+            idx = int(text)
+        else:
+            for option in options:
+                if option.strip().lower() == text.lower():
+                    return option
+            return text
+    if 0 <= idx < len(options):
+        return options[idx]
+    return str(raw_correct).strip()
 
 
 def generate_quiz_questions(grade, board, topic, question_type="mcq", num_questions=5, difficulty="medium"):
     """Generate quiz questions using Gemini AI."""
-    client = get_gemini_client()
-
-    if not client:
-        return []
-
     prompt = f"""Generate {num_questions} {question_type.upper()} questions for Class {grade} ({board} board) on the topic: "{topic}".
 Difficulty: {difficulty}
 
 Return the response as a JSON array where each question has:
-- "text": the question text
+- "text": a clear exam-style question in plain English only
 - "options": array of 4 option strings (for MCQ)
 - "correct_answer": index of correct option (0-based) for MCQ, or answer string for other types
 - "explanation": brief explanation of the answer
 - "difficulty": "{difficulty}"
 
+Rules for "text":
+- Do not include chapter names, section labels, board names, or class numbers
+- Do not wrap phrases in guillemets or decorative quotes
+- Do not prefix with metadata in square brackets
+- Write as a normal multiple-choice exam question a student would read in a test paper
+
 Return ONLY the JSON array, no markdown formatting or extra text."""
 
     try:
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=prompt,
-            config={
-                "system_instruction": "You are a quiz question generator for Indian school students. Generate accurate, curriculum-aligned questions.",
-                "temperature": 0.8,
-                "max_output_tokens": 4096,
-            },
+        text = generate_gemini_text(
+            prompt,
+            system_instruction="You are a quiz question generator for Indian school students. Generate accurate, curriculum-aligned questions.",
+            temperature=0.8,
+            max_output_tokens=4096,
         )
+        if not text:
+            return []
 
-        # Parse JSON from response
-        text = response.text.strip()
-        # Remove markdown code blocks if present
         if text.startswith("```"):
             text = text.split("\n", 1)[1]
             text = text.rsplit("```", 1)[0]
 
-        questions_data = json.loads(text)
+        questions_data = json.loads(text.strip())
 
-        # Create Question objects (not saved to DB here, returned for use)
         from quiz.models import Question
         questions = []
         for q_data in questions_data:
-            q = Question(
-                text=q_data.get("text", ""),
-                question_type=question_type,
-                options=q_data.get("options", []),
-                correct_answer=str(q_data.get("correct_answer", "")),
-                explanation=q_data.get("explanation", ""),
-                difficulty=difficulty,
-                is_ai_generated=True,
+            options = q_data.get("options", []) or []
+            if question_type == "mcq" and len(options) < 2:
+                continue
+            raw_correct = q_data.get("correct_answer", "")
+            correct_answer = resolve_mcq_correct_answer(options, raw_correct)
+            cleaned = _clean_question_text(q_data.get("text", ""))
+            if not cleaned:
+                continue
+            questions.append(
+                Question(
+                    text=cleaned,
+                    question_type=question_type,
+                    options=options,
+                    correct_answer=correct_answer,
+                    explanation=q_data.get("explanation", ""),
+                    difficulty=difficulty,
+                    is_ai_generated=True,
+                )
             )
-            questions.append(q)
 
         return questions
     except Exception:
@@ -157,19 +251,15 @@ Include:
 
 Format using markdown with headers, bullet points, and bold text for key terms."""
 
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=prompt,
-            config={
-                "system_instruction": "You are an expert teacher creating revision notes for Indian school students. Be concise, accurate, and exam-focused.",
-                "temperature": 0.5,
-                "max_output_tokens": 3000,
-            },
-        )
-        return response.text
-    except Exception:
-        return f"# {topic}\n\nRevision notes are currently unavailable. Please check back later."
+    text = generate_gemini_text(
+        prompt,
+        system_instruction="You are an expert teacher creating revision notes for Indian school students. Be concise, accurate, and exam-focused.",
+        temperature=0.5,
+        max_output_tokens=3000,
+    )
+    if text:
+        return text
+    return f"# {topic}\n\nRevision notes are currently unavailable. Please check back later."
 
 
 def get_fallback_response(message):

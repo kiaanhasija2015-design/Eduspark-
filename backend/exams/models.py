@@ -96,7 +96,9 @@ class ExamAttempt(models.Model):
             xp += 200
 
         if hasattr(self.user, "profile"):
-            self.user.profile.add_xp(xp)
+            from rewards.xp_utils import award_xp
+
+            award_xp(self.user, xp, "achievement", self.mock_test.title)
             self.user.profile.total_questions_solved += self.total_questions
             self.user.profile.update_streak()
             self.user.profile.save(update_fields=["total_questions_solved"])

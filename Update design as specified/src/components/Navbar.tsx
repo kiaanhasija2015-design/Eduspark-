@@ -1,28 +1,25 @@
 import { useState } from 'react'
-import type { Page, ThemeMode } from '../App'
+import type { Page } from '../App'
 import logoImg from '../imports/image.png'
-import ThemeToggle from './ThemeToggle'
 
 interface Props {
   page: Page
   navigate: (p: Page) => void
   initial?: string
-  mode: ThemeMode
-  onModeChange: (mode: ThemeMode) => void
   onSignOut: () => void | Promise<void>
 }
 
 const navLinks: { label: string; page: Page }[] = [
   { label: 'Home', page: 'dashboard' },
-  { label: 'Classes', page: 'classes' },
   { label: 'Subjects', page: 'subjects' },
   { label: '⚡ Daily Challenge', page: 'daily-challenge' },
   { label: '🤖 AI Tutor', page: 'ai-tutor' },
   { label: '📓 Notes', page: 'saved-notes' },
   { label: '🏆 Exams', page: 'exam-prep' },
+  { label: '👥 Friends', page: 'friends' },
 ]
 
-export default function Navbar({ page, navigate, initial = 'E', mode, onModeChange, onSignOut }: Props) {
+export default function Navbar({ page, navigate, initial = 'E', onSignOut }: Props) {
   const [menuOpen, setMenuOpen] = useState(false)
 
   const handleSignOut = () => {
@@ -56,7 +53,6 @@ export default function Navbar({ page, navigate, initial = 'E', mode, onModeChan
         </div>
 
         <div className="app-nav__actions">
-          <ThemeToggle mode={mode} onModeChange={onModeChange} className="theme-toggle--nav" />
           <button type="button" className="app-nav__dash hidden-narrow" onClick={() => navigate('dashboard')}>
             Dashboard
           </button>
@@ -90,9 +86,6 @@ export default function Navbar({ page, navigate, initial = 'E', mode, onModeChan
 
       {menuOpen && (
         <div className="app-nav__drawer">
-          <div className="app-nav__drawer-theme">
-            <ThemeToggle mode={mode} onModeChange={onModeChange} />
-          </div>
           {navLinks.map(({ label, page: p }) => (
             <button
               key={p}

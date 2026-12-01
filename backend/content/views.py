@@ -136,9 +136,16 @@ def update_progress(request):
         user_progress.completed_at = timezone.now()
         # Award XP for completion
         if hasattr(request.user, "profile"):
-            request.user.profile.add_xp(50)
+            from rewards.xp_utils import award_xp, record_study_minutes
+
+            award_xp(request.user, 50, "chapter", "Chapter completed")
             request.user.profile.total_chapters_completed += 1
             request.user.profile.save(update_fields=["total_chapters_completed"])
+
+    if time_spent > 0:
+        from rewards.xp_utils import record_study_minutes
+
+        record_study_minutes(request.user, time_spent)
 
     user_progress.save()
 

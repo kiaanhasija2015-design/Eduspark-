@@ -96,6 +96,8 @@ export interface Question {
   xp_reward: number
 }
 
+export type ChallengeDifficulty = 'easy' | 'medium' | 'hard'
+
 export interface DailyChallenge {
   id: number
   date: string
@@ -105,6 +107,8 @@ export interface DailyChallenge {
   time_limit_seconds: number
   questions: Question[]
   question_count: number
+  subject?: string
+  difficulty?: ChallengeDifficulty
 }
 
 export interface SavedNote {
@@ -157,10 +161,12 @@ export const curriculumService = {
   getClasses: () => api.get<ClassLevel[]>('/curriculum/classes/'),
   getBoardsForClass: (classId: number) =>
     api.get<{ class: ClassLevel; boards: Board[] }>(`/curriculum/classes/${classId}/boards/`),
-  getSubjectsForBoard: (boardId: number, classId: number) =>
-    api.get<{ class_name: string; board_name: string; subjects: Subject[] }>(
-      `/curriculum/boards/${boardId}/subjects/?class_level=${classId}`
-    ),
+  getSubjectsForBoard: (boardId: number, classId: number, stream?: string) => {
+    const streamQ = stream ? `&stream=${encodeURIComponent(stream)}` : ''
+    return api.get<{ class_name: string; board_name: string; subjects: Subject[] }>(
+      `/curriculum/boards/${boardId}/subjects/?class_level=${classId}${streamQ}`,
+    )
+  },
   getChaptersForSubject: (subjectId: number) =>
     api.get<Chapter[]>(`/curriculum/subjects/${subjectId}/chapters/`),
   getChapterDetail: (chapterId: number) =>
@@ -236,6 +242,8 @@ export interface UserProgress {
 
 export const quizService = {
   getDailyChallenge: () => api.get<DailyChallenge>('/quiz/daily-challenge/'),
+  generateDailyChallenge: (data: { subject: string; difficulty: ChallengeDifficulty }) =>
+    api.post<DailyChallenge>('/quiz/daily-challenge/generate/', data),
   getImportantQuestions: (chapterId: number) =>
     api.get<Question[]>(`/quiz/important-questions/?chapter_id=${chapterId}`),
   getQuestions: (params: { subject_id?: number; chapter_id?: number; type?: string; difficulty?: string }) => {
@@ -282,6 +290,7 @@ export interface AuthProfile {
   board_name: string | null
   stream: string
   favourite_subject: string
+  study_subjects: string[]
   study_goal: string
   xp_points: number
   coins: number
@@ -291,6 +300,62 @@ export interface AuthProfile {
   total_study_time_minutes: number
   total_questions_solved: number
   total_chapters_completed: number
+  daily_xp_goal?: number
+}
+
+export interface DashboardPerformancePoint {
+  label: string
+  date: string
+  xp: number
+}
+
+export interface DashboardPayload {
+  user: { full_name: string; first_name: string }
+  profile: { class_label: string; board_label: string }
+  stats: {
+    xp_points: number
+    coins: number
+    daily_streak: number
+    total_study_time_minutes: number
+  }
+  daily_goal: {
+    goal_xp: number
+    earned_xp: number
+    progress_percent: number
+    remaining_xp: number
+  }
+  performance: {
+    week: DashboardPerformancePoint[]
+    month: DashboardPerformancePoint[]
+  }
+  continue_learning: {
+    subject_name: string
+    chapter_title: string
+    progress_percentage: number
+    chapter_id: number | null
+  }[]
+  leaderboard: {
+    rank: number
+    user_id: number
+    full_name: string
+    xp_points: number
+    is_current_user: boolean
+  }[]
+  achievements: { icon: string; title: string; color: string }[]
+  upcoming_tests: {
+    id: number
+    subject: string
+    title: string
+    type: string
+    duration_minutes: number
+  }[]
+  daily_challenge: {
+    title: string
+    description: string
+    xp_bonus: number
+    time_limit_seconds: number
+    question_count: number
+  } | null
 }
 
 export interface AuthSession {
@@ -310,8 +375,15 @@ export interface SignupPayload {
   class_roman: string
   board_code: string
   stream?: string
-  favourite_subject: string
+  study_subjects: string[]
   study_goal: string
+  email_verification_token: string
+}
+
+export interface SignupOtpVerifyResult {
+  email_verification_token: string
+  expires_in_minutes: number
+  message: string
 }
 
 export interface GoogleAuthConfig {
@@ -319,9 +391,116 @@ export interface GoogleAuthConfig {
   client_id: string
 }
 
+export interface ChatSessionSummary {
+  id: number
+  title: string
+  subject_context: string
+  is_pinned: boolean
+  created_at: string
+  updated_at: string
+  last_message: string | null
+  message_count: number
+}
+
+export interface ChatMessageRecord {
+  id: number
+  role: 'user' | 'ai'
+  content: string
+  timestamp: string
+}
+
+export interface ChatSessionDetail extends ChatSessionSummary {
+  messages: ChatMessageRecord[]
+}
+
+export interface SendChatResult {
+  session_id: number
+  title: string
+  user_message: ChatMessageRecord
+  ai_response: ChatMessageRecord
+}
+
+export const aiTutorService = {
+  listSessions: () => api.get<ChatSessionSummary[]>('/ai/sessions/'),
+  getSession: (sessionId: number) => api.get<ChatSessionDetail>(`/ai/sessions/${sessionId}/`),
+  sendMessage: (message: string, sessionId?: number | null) =>
+    api.post<SendChatResult>(
+      '/ai/chat/',
+      sessionId ? { message, session_id: sessionId } : { message },
+    ),
+}
+
+export interface LeaderboardEntry {
+  rank: number
+  user_id: number
+  full_name: string
+  avatar_url?: string
+  xp_points: number
+  coins: number
+  daily_streak: number
+  level: number
+  class_name?: string | null
+  is_current_user?: boolean
+}
+
+export const rewardsService = {
+  getDashboard: () => api.get<DashboardPayload>('/rewards/dashboard/'),
+  getLeaderboard: (sort?: 'xp' | 'coins' | 'streak', limit = 5) => {
+    const params = new URLSearchParams()
+    if (sort) params.set('sort', sort)
+    params.set('limit', String(limit))
+    return api.get<LeaderboardEntry[]>(`/rewards/leaderboard/?${params.toString()}`)
+  },
+}
+
+export interface FriendCard {
+  id: number
+  full_name: string
+  tag: string
+  class_label: string
+  board_label: string
+  level: number
+  xp_points: number
+  daily_streak: number
+  is_friend: boolean
+  is_self: boolean
+}
+
+export interface FriendProfile extends FriendCard {
+  bio: string
+  stream: string
+  favourite_subject: string
+  study_subjects: string[]
+  study_goal: string
+  longest_streak: number
+  total_study_time_minutes: number
+  total_questions_solved: number
+  total_chapters_completed: number
+  rank: number | null
+}
+
+export interface FriendsList {
+  my_tag: string
+  friends: FriendCard[]
+}
+
+export const friendsService = {
+  list: () => api.get<FriendsList>('/auth/friends/'),
+  search: (tag: string) =>
+    api.get<{ result: FriendCard }>(`/auth/friends/search/?tag=${encodeURIComponent(tag)}`),
+  add: (tag: string) =>
+    api.post<{ created: boolean; message: string; friend: FriendCard }>('/auth/friends/', { tag }),
+  profile: (userId: number) => api.get<FriendProfile>(`/auth/friends/${userId}/`),
+  remove: (userId: number) => api.delete<{ message: string }>(`/auth/friends/${userId}/`),
+}
+
 export const authService = {
   session: () => api.get<AuthSession>('/auth/session/'),
   signup: (data: SignupPayload) => api.post<AuthSession>('/auth/register/', data),
+  signupSendOtp: (email: string) =>
+    api.post<{ message: string }>('/auth/signup/send-otp/', { email }),
+  signupVerifyOtp: (email: string, otp: string) =>
+    api.post<SignupOtpVerifyResult>('/auth/signup/verify-otp/', { email, otp }),
   signin: (data: { email: string; password: string }) => api.post<AuthSession>('/auth/login/', data),
   googleConfig: () => api.get<GoogleAuthConfig>('/auth/google/config/'),
   googleSignIn: (token: string) => api.post<AuthSession>('/auth/login/google/', { token }),

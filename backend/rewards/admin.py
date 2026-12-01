@@ -1,7 +1,7 @@
 """Admin configuration for rewards app."""
 
 from django.contrib import admin
-from .models import Badge, UserBadge, XPHistory
+from .models import Badge, DailyActivity, UserBadge, XPHistory
 
 
 @admin.register(Badge)
@@ -14,6 +14,13 @@ class BadgeAdmin(admin.ModelAdmin):
 class UserBadgeAdmin(admin.ModelAdmin):
     list_display = ("user", "badge", "earned_at")
     list_filter = ("badge",)
+
+
+@admin.register(DailyActivity)
+class DailyActivityAdmin(admin.ModelAdmin):
+    list_display = ("user", "activity_date", "xp_earned", "study_minutes")
+    list_filter = ("activity_date",)
+    search_fields = ("user__email", "user__full_name")
 
 
 @admin.register(XPHistory)

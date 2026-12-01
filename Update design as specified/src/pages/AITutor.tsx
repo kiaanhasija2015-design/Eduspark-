@@ -1,8 +1,15 @@
 import { useState, useRef, useEffect } from 'react'
 import type { Page } from '../App'
+import { ApiError } from '../api/client'
+import {
+  aiTutorService,
+  type ChatMessageRecord,
+  type ChatSessionSummary,
+} from '../api/services'
 
 interface Props {
   navigate: (p: Page) => void
+  userName: string
 }
 
 interface Message {
@@ -12,14 +19,21 @@ interface Message {
   timestamp: string
 }
 
-const initialMessages: Message[] = [
-  {
-    id: 1,
-    role: 'ai',
-    text: "Hi Arjun! 👋 I'm your AI study assistant. I can help you understand any concept, solve problems step-by-step, or explain topics in simple language. What would you like to learn today?",
-    timestamp: '10:00 AM',
-  },
-]
+function formatTime(value: string): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+function toMessage(record: ChatMessageRecord): Message {
+  return {
+    id: record.id,
+    role: record.role,
+    text: record.content,
+    timestamp: formatTime(record.timestamp),
+  }
+}
 
 const suggestedPrompts = [
   '🔬 Explain Newton\'s Laws of Motion',
@@ -31,55 +45,126 @@ const suggestedPrompts = [
 ]
 
 const pinnedTopics = ['Quadratic Equations', 'Newton\'s Laws', 'World War II', 'Photosynthesis']
-const recentChats = ['Math Help - Chapter 4', 'Science: Gravity', 'English: Tenses', 'History: Mughal Empire']
 
-const aiResponses: Record<string, string> = {
-  "founder": "Kiaan Hasija, an 11-year old child prodigy, is the founder, CEO, and executive director of EduSpark.",
-  "newton": "Newton's Three Laws of Motion:\n\n**1st Law (Inertia):** An object at rest stays at rest, and an object in motion stays in motion, unless acted upon by an external force.\n\n**2nd Law (F = ma):** The force acting on an object equals its mass times acceleration. More force = more acceleration!\n\n**3rd Law (Action-Reaction):** For every action, there is an equal and opposite reaction.\n\n💡 *Real-life example:* When you kick a football, your foot exerts a force on the ball (action), and the ball exerts an equal force back on your foot (reaction)!",
-  "photosynthesis": "Photosynthesis is how plants make their own food! 🌿\n\n**The Equation:**\n6CO₂ + 6H₂O + Light Energy → C₆H₁₂O₆ + 6O₂\n\n**Simple Steps:**\n1. Plants absorb sunlight through chlorophyll (the green pigment)\n2. They take in CO₂ from air through tiny pores called stomata\n3. Water is absorbed through roots\n4. Light energy converts these into glucose (food) and oxygen\n\n🌟 *Key point:* The oxygen we breathe comes from photosynthesis!",
-  "default": "Great question! Let me break this down for you step by step. 🎯\n\nThis is a fascinating topic in your curriculum. I'll explain it using simple language and real-world examples so it's easy to understand and remember.\n\n**Key Points:**\n• The concept builds on what you already know\n• There are 3 main ideas to grasp\n• Practice with examples helps solidify understanding\n\nWould you like me to go deeper into any specific part? I can also create practice questions for you! 💪",
-}
+export default function AITutor({ navigate: _navigate, userName }: Props) {
+  const firstName = userName.trim().split(/\s+/)[0] || 'there'
+  const initial = firstName.charAt(0).toUpperCase() || 'E'
+  const welcome = `Hi ${firstName}! 👋 I'm your AI study assistant. I can help you understand any concept, solve problems step-by-step, or explain topics in simple language. What would you like to learn today?`
 
-function getAIResponse(input: string): string {
-  const lower = input.toLowerCase()
-  const mentionsEduSpark = /\bedu\s*spark\b|\bthis (company|platform|website|app)\b/.test(lower)
-  const asksAboutLeadership = /\bfounder\b|\bco-?founder\b|\bceo\b|\bchief executive officer\b|\bexecutive director\b|\bowner\b/.test(lower)
-  const asksAboutCreator = /\b(who|whose)\b/.test(lower) && /\b(created|built|made|developed|owns|runs|founded)\b/.test(lower)
-  if (/\bkiaan\b|\bhasija\b/.test(lower) || (asksAboutLeadership && (mentionsEduSpark || !/\bof\b/.test(lower))) || (mentionsEduSpark && asksAboutCreator)) {
-    return aiResponses.founder
-  }
-  if (lower.includes('newton') || lower.includes('motion') || lower.includes('force')) return aiResponses.newton
-  if (lower.includes('photo') || lower.includes('plant') || lower.includes('chloro')) return aiResponses.photosynthesis
-  return aiResponses.default
-}
-
-export default function AITutor({ navigate: _navigate }: Props) {
-  const [messages, setMessages] = useState<Message[]>(initialMessages)
+  const [sessions, setSessions] = useState<ChatSessionSummary[]>([])
+  const [activeSessionId, setActiveSessionId] = useState<number | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [isTyping, setIsTyping] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [loadingList, setLoadingList] = useState(true)
+  const [loadingChat, setLoadingChat] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const activeSessionRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    activeSessionRef.current = activeSessionId
+  }, [activeSessionId])
+
+  const refreshSessions = async () => {
+    const list = await aiTutorService.listSessions()
+    setSessions(list)
+    return list
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    setLoadingList(true)
+    aiTutorService.listSessions()
+      .then((list) => {
+        if (!cancelled) setSessions(list)
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof ApiError ? err.message : 'Could not load your chats.')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingList(false)
+      })
+    return () => { cancelled = true }
+  }, [])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+  }, [messages, isTyping])
 
-  const sendMessage = (text: string) => {
-    if (!text.trim()) return
-    const userMsg: Message = {
-      id: Date.now(), role: 'user', text: text.trim(), timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    }
-    setMessages(prev => [...prev, userMsg])
+  const openSession = async (sessionId: number) => {
+    if (isTyping || sessionId === activeSessionId) return
+    setActiveSessionId(sessionId)
+    setLoadingChat(true)
+    setError(null)
     setInput('')
-    setIsTyping(true)
-    setTimeout(() => {
-      const aiMsg: Message = {
-        id: Date.now() + 1, role: 'ai', text: getAIResponse(text), timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      }
-      setMessages(prev => [...prev, aiMsg])
-      setIsTyping(false)
-    }, 1400)
+    try {
+      const detail = await aiTutorService.getSession(sessionId)
+      if (activeSessionRef.current !== sessionId) return
+      setMessages(detail.messages.map(toMessage))
+    } catch (err: unknown) {
+      if (activeSessionRef.current !== sessionId) return
+      setMessages([])
+      setError(err instanceof ApiError ? err.message : 'Could not open that chat.')
+    } finally {
+      if (activeSessionRef.current === sessionId) setLoadingChat(false)
+    }
   }
+
+  const startNewChat = () => {
+    if (isTyping) return
+    setActiveSessionId(null)
+    setMessages([])
+    setInput('')
+    setError(null)
+  }
+
+  const sendMessage = async (text: string) => {
+    const trimmed = text.trim()
+    if (!trimmed || isTyping) return
+    const sessionAtSend = activeSessionId
+    setInput('')
+    setError(null)
+    setIsTyping(true)
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: -Date.now(),
+        role: 'user',
+        text: trimmed,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ])
+    try {
+      const result = await aiTutorService.sendMessage(trimmed, sessionAtSend)
+      if (activeSessionRef.current !== sessionAtSend && activeSessionRef.current !== result.session_id) {
+        await refreshSessions()
+        return
+      }
+      setActiveSessionId(result.session_id)
+      setMessages((prev) => {
+        const withoutPending = prev.filter((msg) => msg.id > 0 || msg.text !== trimmed)
+        const savedUser = toMessage(result.user_message)
+        const savedAi = toMessage(result.ai_response)
+        const hasUser = withoutPending.some((msg) => msg.id === savedUser.id)
+        return hasUser ? [...withoutPending, savedAi] : [...withoutPending, savedUser, savedAi]
+      })
+      await refreshSessions()
+    } catch (err: unknown) {
+      setMessages((prev) => prev.filter((msg) => msg.id > 0 || msg.text !== trimmed))
+      setInput(trimmed)
+      setError(err instanceof ApiError ? err.message : 'Could not save this message. Try again.')
+    } finally {
+      setIsTyping(false)
+    }
+  }
+
+  const shownMessages: Message[] = messages.length === 0 && !loadingChat
+    ? [{ id: 0, role: 'ai', text: welcome, timestamp: '' }]
+    : messages
 
   return (
     <div className="ai-tutor-layout" style={{ fontFamily: 'Poppins, sans-serif' }}>
@@ -93,7 +178,7 @@ export default function AITutor({ navigate: _navigate }: Props) {
           <div style={{ padding: '20px 16px', borderBottom: '1px solid rgba(79,70,229,0.08)' }}>
             <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--foreground)', margin: '0 0 14px' }}>SparkAI</h2>
             <button className="btn-primary" style={{ width: '100%', fontSize: 13, padding: '10px 16px' }}
-              onClick={() => setMessages(initialMessages)}>
+              onClick={startNewChat}>
               + New Chat
             </button>
           </div>
@@ -112,18 +197,38 @@ export default function AITutor({ navigate: _navigate }: Props) {
             ))}
 
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-subtle)', letterSpacing: 1.5, textTransform: 'uppercase', margin: '20px 0 10px' }}>
-              Recent Chats
+              Your chats
             </div>
-            {recentChats.map((c, i) => (
-              <div key={i} style={{
-                padding: '9px 12px', borderRadius: 10, cursor: 'pointer',
-                fontSize: 13, color: 'var(--text-secondary)', fontWeight: 500, marginBottom: 4,
-                transition: 'background 0.2s',
-              }}
-                onMouseEnter={e => (e.currentTarget.style.background = 'rgba(79,70,229,0.06)')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-              >💬 {c}</div>
-            ))}
+            {loadingList && (
+              <div style={{ fontSize: 13, color: 'var(--text-subtle)', padding: '8px 12px' }}>Loading chats…</div>
+            )}
+            {!loadingList && sessions.length === 0 && (
+              <div style={{ fontSize: 13, color: 'var(--text-subtle)', padding: '8px 12px', lineHeight: 1.5 }}>
+                Chats you start are saved to this account.
+              </div>
+            )}
+            {sessions.map((chat) => {
+              const selected = chat.id === activeSessionId
+              return (
+                <button
+                  key={chat.id}
+                  type="button"
+                  onClick={() => openSession(chat.id)}
+                  style={{
+                    display: 'block', width: '100%', textAlign: 'left',
+                    padding: '9px 12px', borderRadius: 10, cursor: 'pointer',
+                    fontSize: 13, color: selected ? 'var(--primary)' : 'var(--text-secondary)',
+                    fontWeight: selected ? 700 : 500, marginBottom: 4,
+                    background: selected ? 'rgba(79,70,229,0.1)' : 'transparent',
+                    border: 'none', fontFamily: 'Poppins, sans-serif',
+                  }}
+                  onMouseEnter={e => { if (!selected) e.currentTarget.style.background = 'rgba(79,70,229,0.06)' }}
+                  onMouseLeave={e => { if (!selected) e.currentTarget.style.background = 'transparent' }}
+                >
+                  💬 {chat.title}
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
@@ -157,7 +262,16 @@ export default function AITutor({ navigate: _navigate }: Props) {
 
         {/* Messages */}
         <div style={{ flex: 1, overflow: 'auto', padding: '24px', display: 'flex', flexDirection: 'column', gap: 18 }}>
-          {messages.map((msg) => (
+          {error && (
+            <div style={{
+              background: 'rgba(239,68,68,0.08)', color: '#B91C1C', borderRadius: 12,
+              padding: '10px 14px', fontSize: 13, fontWeight: 600,
+            }}>{error}</div>
+          )}
+          {loadingChat && (
+            <div style={{ fontSize: 13, color: 'var(--text-subtle)' }}>Opening chat…</div>
+          )}
+          {shownMessages.map((msg) => (
             <div key={msg.id} style={{
               display: 'flex',
               justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
@@ -193,7 +307,7 @@ export default function AITutor({ navigate: _navigate }: Props) {
                   background: 'linear-gradient(135deg, var(--muted-foreground), var(--text-subtle))',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   color: 'white', fontWeight: 700, fontSize: 14,
-                }}>A</div>
+                }}>{initial}</div>
               )}
             </div>
           ))}
@@ -223,7 +337,7 @@ export default function AITutor({ navigate: _navigate }: Props) {
         </div>
 
         {/* Suggested prompts */}
-        {messages.length <= 1 && (
+        {!loadingChat && messages.length === 0 && (
           <div style={{ padding: '0 24px 16px', display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {suggestedPrompts.map((p, i) => (
               <button key={i} onClick={() => sendMessage(p.replace(/^[^\s]+ /, ''))} style={{
@@ -261,6 +375,7 @@ export default function AITutor({ navigate: _navigate }: Props) {
               ))}
             </div>
             <textarea
+              className="form-field"
               value={input}
               onChange={e => setInput(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(input) } }}

@@ -16,10 +16,13 @@ from .serializers import (
     RegisterSerializer,
     LoginSerializer,
     GoogleLoginSerializer,
+    SignupSendOtpSerializer,
+    SignupVerifyOtpSerializer,
     UserSerializer,
     StudentProfileSerializer,
     UpdateProfileSerializer,
 )
+from .signup_email import send_signup_otp, verify_signup_otp
 from .tokens import issue_db_token
 
 logger = logging.getLogger(__name__)
@@ -47,6 +50,51 @@ def _issue_or_error():
 
 
 _store_token = _issue_or_error()
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def signup_send_otp_view(request):
+    """Email a 6-digit signup verification code (10-minute expiry)."""
+    serializer = SignupSendOtpSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    email = serializer.validated_data["email"]
+    try:
+        send_signup_otp(email)
+    except ValueError as exc:
+        return Response({"email": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except Exception:
+        logger.exception("Unexpected error sending signup OTP")
+        return Response(
+            {"error": "Could not send verification email."},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+    return Response(
+        {"message": "Verification code sent. Check your inbox (expires in 10 minutes)."},
+        status=status.HTTP_200_OK,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def signup_verify_otp_view(request):
+    """Verify the email OTP and return a token for registration."""
+    serializer = SignupVerifyOtpSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    email = serializer.validated_data["email"]
+    otp = serializer.validated_data["otp"]
+    try:
+        token = verify_signup_otp(email, otp)
+    except ValueError as exc:
+        return Response({"otp": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(
+        {
+            "email_verification_token": token,
+            "expires_in_minutes": 30,
+            "message": "Email verified. You can finish signing up.",
+        },
+        status=status.HTTP_200_OK,
+    )
 
 
 @api_view(["POST"])

@@ -166,6 +166,10 @@ def my_curriculum(request):
         }
         subjects = subjects.filter(name__in=allowed)
 
+    picked = profile.study_subjects or []
+    if picked:
+        subjects = subjects.filter(name__in=picked)
+
     from content.progress_utils import subject_progress_payload
 
     subject_rows = []

@@ -44,26 +44,15 @@ CREATE DATABASE eduspark_db;
    .\.venv\Scripts\pip install -r requirements.txt
    ```
 
-3. Create **`backend/.env`** (do **not** commit this file). Copy from another machine or use this template and edit values:
+3. Create **`backend/.env`** (do **not** commit this file). Copy **`backend/.env.example`** to `.env` and fill in values. Each block in that file says **where to get the key** (all free options for local dev). Optional frontend overrides: **`Update design as specified/.env.example`**.
 
-   ```env
-   SECRET_KEY=your-secret-key
-   DEBUG=True
-   ALLOWED_HOSTS=localhost,127.0.0.1
-
-   DATABASE_URL=postgres://postgres:YOUR_PASSWORD@localhost:5432/eduspark_db
-
-   JWT_ACCESS_TOKEN_HOURS=48
-   JWT_REFRESH_TOKEN_LIFETIME=7
-
-   GOOGLE_CLIENT_ID=
-   GOOGLE_CLIENT_SECRET=
-
-   GEMINI_API_KEY=
-
-   FRONTEND_URL=http://localhost:8443
-   CORS_ALLOWED_ORIGINS=http://localhost:8443,http://127.0.0.1:8443,http://localhost:5173,http://127.0.0.1:5173
-   ```
+   | You want | Fill in | Free source |
+   |----------|---------|-------------|
+   | Database | `DATABASE_URL` | [PostgreSQL](https://www.postgresql.org/download/windows/) on your PC |
+   | Google button | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | [Google Cloud Console](https://console.cloud.google.com/) → OAuth **Web** client |
+   | AI tutor | `GEMINI_API_KEY` | [Google AI Studio](https://aistudio.google.com/apikey) |
+   | OTP to real inbox | `EMAIL_*` SMTP | Gmail [App Password](https://myaccount.google.com/apppasswords) or [Brevo](https://www.brevo.com/) free tier |
+   | OTP in dev only | *(nothing)* | Default: code prints in the `runserver` terminal |
 
    If `DATABASE_URL` is empty, Django falls back to SQLite (fine for quick tries; production-style setup should use Postgres).
 

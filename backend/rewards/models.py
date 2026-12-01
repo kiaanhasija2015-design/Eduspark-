@@ -51,6 +51,33 @@ class UserBadge(models.Model):
         return f"{self.user.full_name} earned {self.badge.name}"
 
 
+class DailyActivity(models.Model):
+    """Per-day XP and study time for dashboard goals and charts."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="daily_activity",
+    )
+    activity_date = models.DateField()
+    xp_earned = models.PositiveIntegerField(default=0)
+    study_minutes = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "daily_activity"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "activity_date"],
+                name="unique_user_activity_date",
+            ),
+        ]
+        ordering = ["-activity_date"]
+        verbose_name = "Daily activity"
+
+    def __str__(self):
+        return f"{self.user_id} · {self.activity_date} · {self.xp_earned} XP"
+
+
 class XPHistory(models.Model):
     """Track XP earning history."""
 

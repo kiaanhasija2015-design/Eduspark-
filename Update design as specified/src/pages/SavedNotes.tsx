@@ -1,9 +1,23 @@
 import { useState, useEffect } from 'react'
 import type { Page } from '../App'
-import { contentService, SavedNote } from '../api/services'
+import { contentService, type SavedNote } from '../api/services'
+import { loadLocalNotes, saveLocalNotes, type StoredStudyNote } from '../utils/localNotes'
+import { downloadNoteFile, NOTE_SAVE_OPTIONS, noteFileName, type NoteSaveFormat } from '../utils/noteFiles'
 
 interface Props {
   navigate: (p: Page) => void
+  userId: number
+}
+
+type NoteCard = SavedNote & {
+  format?: NoteSaveFormat
+  fileName?: string
+}
+
+const FORMAT_LABEL: Record<NoteSaveFormat, string> = {
+  presentation: 'Presentation',
+  excel: 'Excel document',
+  word: 'Document',
 }
 
 const defaultNotes: SavedNote[] = [
@@ -33,61 +47,97 @@ const defaultNotes: SavedNote[] = [
   },
 ]
 
-export default function SavedNotes({ navigate }: Props) {
-  const [notes, setNotes] = useState<SavedNote[]>(defaultNotes)
+function isStoredNote(note: NoteCard): note is StoredStudyNote {
+  return note.format === 'presentation' || note.format === 'excel' || note.format === 'word'
+}
+
+export default function SavedNotes({ navigate, userId }: Props) {
+  const [notes, setNotes] = useState<NoteCard[]>(defaultNotes)
   const [search, setSearch] = useState('')
   const [showModal, setShowModal] = useState(false)
   const [newTitle, setNewTitle] = useState('')
   const [newContent, setNewContent] = useState('')
+  const [saveAs, setSaveAs] = useState<NoteSaveFormat>('word')
   const [copiedId, setCopiedId] = useState<number | null>(null)
+  const [saveError, setSaveError] = useState('')
 
   useEffect(() => {
+    const local = loadLocalNotes(userId)
+    setNotes(local.length > 0 ? local : defaultNotes)
+    let cancelled = false
     contentService
       .getSavedNotes()
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setNotes(data)
-        }
+        if (cancelled || !Array.isArray(data) || data.length === 0) return
+        const stored = loadLocalNotes(userId)
+        const remote = data.filter(
+          (note) => !stored.some((item) => item.title === note.title && item.content === note.content),
+        )
+        const merged = [...stored, ...remote]
+        if (merged.length > 0) setNotes(merged)
       })
       .catch(() => {
-        // Uses fallback notes
+        // Local notes stay available when the server cannot be reached.
       })
-  }, [])
+    return () => { cancelled = true }
+  }, [userId])
 
-  const handleCreateNote = async (e: React.FormEvent) => {
+  const handleCreateNote = (e: React.FormEvent) => {
     e.preventDefault()
     if (!newTitle.trim() || !newContent.trim()) return
 
-    const newNoteObj: SavedNote = {
+    const title = newTitle.trim()
+    const content = newContent.trim()
+    const fileName = noteFileName(title, saveAs)
+    const newNoteObj: StoredStudyNote = {
       id: Date.now(),
-      title: newTitle.trim(),
-      content: newContent.trim(),
+      title,
+      content,
       is_ai_generated: false,
       updated_at: new Date().toISOString(),
+      format: saveAs,
+      fileName,
     }
-
-    setNotes([newNoteObj, ...notes])
-    setShowModal(false)
-    setNewTitle('')
-    setNewContent('')
 
     try {
-      await contentService.saveNote({
-        title: newNoteObj.title,
-        content: newNoteObj.content,
-      })
+      downloadNoteFile(saveAs, title, content, fileName)
+      const stored = [newNoteObj, ...loadLocalNotes(userId).filter((note) => note.id !== newNoteObj.id)]
+      saveLocalNotes(userId, stored)
+      setNotes((current) => [
+        newNoteObj,
+        ...current.filter(
+          (note) => !defaultNotes.some((sample) => sample.id === note.id && sample.title === note.title),
+        ),
+      ])
+      setShowModal(false)
+      setNewTitle('')
+      setNewContent('')
+      setSaveError('')
     } catch {
-      // offline persistence in state
+      setSaveError('Could not save this note on this device. Try again.')
+      return
     }
+
+    contentService.saveNote({ title, content }).catch(() => {
+      // The file is already stored in this browser.
+    })
   }
 
   const handleDelete = async (id: number) => {
-    setNotes(notes.filter((n) => n.id !== id))
+    const stored = loadLocalNotes(userId).filter((note) => note.id !== id)
+    if (stored.length !== loadLocalNotes(userId).length) {
+      saveLocalNotes(userId, stored)
+    }
+    setNotes((current) => current.filter((note) => note.id !== id))
     try {
       await contentService.deleteNote(id)
     } catch {
-      // offline
+      // The local copy is already removed.
     }
+  }
+
+  const handleDownload = (note: StoredStudyNote) => {
+    downloadNoteFile(note.format, note.title, note.content, note.fileName)
   }
 
   const handleCopy = (id: number, text: string) => {
@@ -192,11 +242,11 @@ export default function SavedNotes({ navigate }: Props) {
                     fontWeight: 700,
                     padding: '3px 8px',
                     borderRadius: 6,
-                    background: note.is_ai_generated ? 'rgba(124,58,237,0.12)' : 'rgba(59,130,246,0.12)',
-                    color: note.is_ai_generated ? '#7C3AED' : '#2563EB',
+                    background: note.format ? 'rgba(79,70,229,0.12)' : note.is_ai_generated ? 'rgba(124,58,237,0.12)' : 'rgba(59,130,246,0.12)',
+                    color: note.format ? 'var(--primary)' : note.is_ai_generated ? '#7C3AED' : '#2563EB',
                   }}
                 >
-                  {note.is_ai_generated ? '🤖 AI Generated' : '📌 Personal Note'}
+                  {note.format ? FORMAT_LABEL[note.format] : note.is_ai_generated ? 'AI Generated' : 'Personal Note'}
                 </span>
                 <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
                   {new Date(note.updated_at).toLocaleDateString()}
@@ -230,6 +280,23 @@ export default function SavedNotes({ navigate }: Props) {
                 borderTop: '1px solid rgba(79,70,229,0.06)',
               }}
             >
+              {isStoredNote(note) && (
+                <button
+                  onClick={() => handleDownload(note)}
+                  style={{
+                    background: 'none',
+                    border: '1px solid rgba(79,70,229,0.2)',
+                    borderRadius: 8,
+                    padding: '6px 12px',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: 'var(--primary)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Download
+                </button>
+              )}
               <button
                 onClick={() => handleCopy(note.id, `${note.title}\n\n${note.content}`)}
                 style={{
@@ -294,6 +361,8 @@ export default function SavedNotes({ navigate }: Props) {
               padding: 32,
               maxWidth: 520,
               width: '100%',
+              maxHeight: 'min(92vh, 860px)',
+              overflow: 'auto',
               boxShadow: '0 20px 60px rgba(0,0,0,0.25)',
               border: '1px solid rgba(79,70,229,0.15)',
             }}
@@ -307,6 +376,7 @@ export default function SavedNotes({ navigate }: Props) {
                   Title
                 </label>
                 <input
+                  className="form-field"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. Snell's Law and Refraction Index"
@@ -316,7 +386,7 @@ export default function SavedNotes({ navigate }: Props) {
                     padding: '10px 14px',
                     borderRadius: 10,
                     border: '1px solid rgba(79,70,229,0.2)',
-                    background: 'var(--background)',
+                    background: 'var(--card)',
                     color: 'var(--foreground)',
                     fontFamily: 'Poppins, sans-serif',
                     fontSize: 14,
@@ -324,11 +394,12 @@ export default function SavedNotes({ navigate }: Props) {
                   }}
                 />
               </div>
-              <div style={{ marginBottom: 20 }}>
+              <div style={{ marginBottom: 16 }}>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--muted-foreground)', marginBottom: 6 }}>
                   Content / Formulas
                 </label>
                 <textarea
+                  className="form-field"
                   value={newContent}
                   onChange={(e) => setNewContent(e.target.value)}
                   placeholder="Type or paste formulas, definitions, and chapter summaries..."
@@ -339,7 +410,7 @@ export default function SavedNotes({ navigate }: Props) {
                     padding: '10px 14px',
                     borderRadius: 10,
                     border: '1px solid rgba(79,70,229,0.2)',
-                    background: 'var(--background)',
+                    background: 'var(--card)',
                     color: 'var(--foreground)',
                     fontFamily: 'Poppins, sans-serif',
                     fontSize: 14,
@@ -347,6 +418,41 @@ export default function SavedNotes({ navigate }: Props) {
                     resize: 'vertical',
                   }}
                 />
+              </div>
+              <div style={{ marginBottom: 20 }}>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--muted-foreground)', marginBottom: 8 }}>
+                  Save as
+                </label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {NOTE_SAVE_OPTIONS.map((option) => {
+                    const selected = saveAs === option.id
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setSaveAs(option.id)}
+                        style={{
+                          textAlign: 'left',
+                          borderRadius: 12,
+                          padding: '10px 12px',
+                          cursor: 'pointer',
+                          fontFamily: 'Poppins, sans-serif',
+                          border: selected ? '1.5px solid var(--primary)' : '1px solid rgba(79,70,229,0.16)',
+                          background: selected ? 'rgba(79,70,229,0.08)' : 'var(--background)',
+                        }}
+                      >
+                        <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--foreground)' }}>{option.name}</div>
+                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 2 }}>{option.hint}</div>
+                      </button>
+                    )
+                  })}
+                </div>
+                <p style={{ fontSize: 12, color: 'var(--text-subtle)', margin: '8px 0 0' }}>
+                  Saved in this browser, and downloaded to your computer.
+                </p>
+                {saveError && (
+                  <p style={{ fontSize: 12, color: '#B91C1C', margin: '8px 0 0' }}>{saveError}</p>
+                )}
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
                 <button
@@ -366,7 +472,7 @@ export default function SavedNotes({ navigate }: Props) {
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary" style={{ padding: '10px 22px', fontSize: 13 }}>
-                  Save Note
+                  Save {FORMAT_LABEL[saveAs]}
                 </button>
               </div>
             </form>

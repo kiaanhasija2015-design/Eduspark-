@@ -71,7 +71,12 @@ class StudentProfile(models.Model):
     board_code = models.CharField(max_length=20, blank=True, default="")
     stream = models.CharField(max_length=30, blank=True, default="")
     favourite_subject = models.CharField(max_length=50, blank=True, default="")
+    study_subjects = models.JSONField(default=list, blank=True)
     study_goal = models.CharField(max_length=80, blank=True, default="")
+    friends_discoverable = models.BooleanField(
+        default=False,
+        help_text="True after a completed student sign-up; allows tag search and friend adds.",
+    )
 
     # Academic info
     class_level = models.ForeignKey(
@@ -93,6 +98,7 @@ class StudentProfile(models.Model):
     xp_points = models.PositiveIntegerField(default=0)
     coins = models.PositiveIntegerField(default=0)
     level = models.PositiveIntegerField(default=1)
+    daily_xp_goal = models.PositiveIntegerField(default=100)
     daily_streak = models.PositiveIntegerField(default=0)
     longest_streak = models.PositiveIntegerField(default=0)
     last_activity_date = models.DateField(null=True, blank=True)
@@ -144,6 +150,46 @@ class StudentProfile(models.Model):
                 "last_activity_date",
             ]
         )
+
+
+class SignupEmailOTP(models.Model):
+    """One-time codes for verifying email addresses during signup."""
+
+    email = models.EmailField(db_index=True)
+    otp_hash = models.CharField(max_length=128)
+    otp_expires_at = models.DateTimeField()
+    verification_token = models.CharField(max_length=64, blank=True, default="")
+    token_expires_at = models.DateTimeField(null=True, blank=True)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_sent_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "signup_email_otps"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Signup OTP for {self.email}"
+
+
+class Friendship(models.Model):
+    """Classmate connection, stored in both directions so each side sees the other."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="friendships")
+    friend = models.ForeignKey(User, on_delete=models.CASCADE, related_name="friend_of")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "friendships"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "friend"], name="unique_user_friend"),
+        ]
+        ordering = ["friend__full_name"]
+        verbose_name = "Friendship"
+
+    def __str__(self):
+        return f"{self.user.full_name} → {self.friend.full_name}"
 
 
 class IssuedToken(models.Model):

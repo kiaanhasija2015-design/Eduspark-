@@ -1,5 +1,7 @@
 """Views for quiz engine: question generation, attempts, and daily challenges."""
 
+import re
+
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
@@ -7,11 +9,13 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 
+from .daily_fallback import build_fallback_daily_mcqs
 from .models import Question, QuizAttempt, QuizAnswer, DailyChallenge
 from .serializers import (
     QuestionSerializer,
     QuizResultSerializer,
     DailyChallengeSerializer,
+    DailyChallengeGenerateSerializer,
     GenerateQuizSerializer,
 )
 
@@ -184,6 +188,149 @@ def daily_challenge(request):
             )
 
     return Response(DailyChallengeSerializer(challenge).data)
+
+
+def _question_xp(difficulty: str) -> int:
+    return {"easy": 10, "medium": 15, "hard": 20}.get(difficulty, 15)
+
+
+def _clean_challenge_question_text(text: str) -> str:
+    cleaned = str(text or "").strip()
+    cleaned = re.sub(r"^\[[^\]]+\]\s*", "", cleaned)
+    cleaned = cleaned.replace("«", "").replace("»", "")
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned.strip()
+
+
+def _is_usable_mcq(question) -> bool:
+    options = question.options or []
+    text = _clean_challenge_question_text(question.text)
+    return (
+        question.question_type == "mcq"
+        and len(options) >= 2
+        and text
+        and "__________" not in text
+    )
+
+
+def _serialize_challenge_question(question, question_id: int, difficulty: str) -> dict:
+    options = question.options or []
+    correct_answer = question.correct_answer
+    if question.question_type == "mcq" and options:
+        from ai_tutor.gemini_client import resolve_mcq_correct_answer
+
+        correct_answer = resolve_mcq_correct_answer(options, correct_answer)
+    return {
+        "id": question_id,
+        "question_type": question.question_type,
+        "difficulty": getattr(question, "difficulty", difficulty) or difficulty,
+        "text": _clean_challenge_question_text(question.text),
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": question.explanation or "",
+        "xp_reward": getattr(question, "xp_reward", None) or _question_xp(difficulty),
+    }
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def generate_daily_challenge(request):
+    """Build a personalised daily challenge with Gemini-generated questions."""
+    serializer = DailyChallengeGenerateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    subject = serializer.validated_data["subject"].strip()
+    difficulty = serializer.validated_data["difficulty"]
+
+    grade = 10
+    board = "CBSE"
+    if hasattr(request.user, "profile") and request.user.profile:
+        profile = request.user.profile
+        if profile.class_level:
+            grade = profile.class_level.number
+        elif profile.class_number:
+            grade = profile.class_number
+        if profile.board:
+            board = profile.board.name
+
+    questions = []
+    try:
+        from ai_tutor.gemini_client import generate_quiz_questions
+
+        questions = generate_quiz_questions(
+            grade=grade,
+            board=board,
+            topic=subject,
+            question_type="mcq",
+            num_questions=5,
+            difficulty=difficulty,
+        )
+    except Exception:
+        questions = []
+
+    questions = [q for q in questions if _is_usable_mcq(q)]
+
+    if len(questions) < 5:
+        remaining = 5 - len(questions)
+        qs = (
+            Question.objects.filter(difficulty=difficulty, question_type="mcq")
+            .filter(Q(subject__name__icontains=subject) | Q(text__icontains=subject))
+            .order_by("?")[: max(remaining * 3, remaining)]
+        )
+        for row in qs:
+            if _is_usable_mcq(row):
+                questions.append(row)
+            if len(questions) >= 5:
+                break
+
+    if len(questions) < 5:
+        qs = Question.objects.filter(question_type="mcq").order_by("?")[
+            : max((5 - len(questions)) * 6, 1)
+        ]
+        for row in qs:
+            if _is_usable_mcq(row) and row not in questions:
+                questions.append(row)
+            if len(questions) >= 5:
+                break
+
+    if len(questions) < 5:
+        questions.extend(
+            build_fallback_daily_mcqs(
+                subject,
+                difficulty,
+                grade,
+                board,
+                5 - len(questions),
+            )
+        )
+
+    if len(questions) < 5:
+        return Response(
+            {"error": "Could not generate questions right now. Try again in a moment."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    questions = questions[:5]
+    today = timezone.now().date()
+    title = f"Daily Spark Challenge: {subject}"
+    payload = {
+        "id": int(today.strftime("%Y%m%d")),
+        "date": today.isoformat(),
+        "title": title,
+        "description": (
+            f"5 {difficulty} questions on {subject}. "
+            "Finish within 15 minutes to earn bonus XP."
+        ),
+        "xp_bonus": 200,
+        "time_limit_seconds": 900,
+        "question_count": len(questions),
+        "subject": subject,
+        "difficulty": difficulty,
+        "questions": [
+            _serialize_challenge_question(q, index + 1, difficulty)
+            for index, q in enumerate(questions)
+        ],
+    }
+    return Response(payload)
 
 
 @api_view(["GET"])

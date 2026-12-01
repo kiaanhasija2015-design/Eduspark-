@@ -91,3 +91,8 @@ class GenerateQuizSerializer(serializers.Serializer):
     question_type = serializers.CharField(max_length=20, required=False, default="mcq")
     num_questions = serializers.IntegerField(min_value=1, max_value=20, default=5)
     difficulty = serializers.CharField(max_length=10, required=False, default="medium")
+
+
+class DailyChallengeGenerateSerializer(serializers.Serializer):
+    subject = serializers.CharField(max_length=100)
+    difficulty = serializers.ChoiceField(choices=["easy", "medium", "hard"])

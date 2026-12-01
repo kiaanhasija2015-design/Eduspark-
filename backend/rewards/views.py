@@ -6,9 +6,21 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 
-from accounts.models import StudentProfile
+from .dashboard import build_dashboard_payload
+from .leaderboard_query import build_leaderboard
 from .models import Badge, XPHistory
 from .serializers import BadgeSerializer, XPHistorySerializer, LeaderboardEntrySerializer
+from .xp_utils import award_xp
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def dashboard(request):
+    """Live dashboard: stats, goals, performance, learning, and widgets."""
+    payload = build_dashboard_payload(request.user)
+    if payload is None:
+        return Response({"error": "No profile found"}, status=status.HTTP_404_NOT_FOUND)
+    return Response(payload)
 
 
 @api_view(["GET"])
@@ -28,6 +40,7 @@ def user_stats(request):
         "total_study_time_minutes": profile.total_study_time_minutes,
         "total_questions_solved": profile.total_questions_solved,
         "total_chapters_completed": profile.total_chapters_completed,
+        "daily_xp_goal": profile.daily_xp_goal,
         "xp_to_next_level": 1000 - (profile.xp_points % 1000),
     })
 
@@ -44,34 +57,14 @@ def badge_list(request):
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def leaderboard(request):
-    """Get top students leaderboard."""
+    """Get top students by live profile stats (default top 5, max 50)."""
     sort_by = request.query_params.get("sort", "xp")
-    order_field = {
-        "coins": "-coins",
-        "streak": "-daily_streak",
-    }.get(sort_by, "-xp_points")
-
-    profiles = StudentProfile.objects.select_related(
-        "user", "class_level"
-    ).order_by(order_field)[:50]
-
-    entries = []
-    for i, profile in enumerate(profiles, 1):
-        entries.append({
-            "rank": i,
-            "user_id": profile.user.id,
-            "full_name": profile.user.full_name,
-            "avatar_url": profile.user.avatar_url,
-            "xp_points": profile.xp_points,
-            "coins": profile.coins,
-            "daily_streak": profile.daily_streak,
-            "level": profile.level,
-            "class_name": profile.class_level.name if profile.class_level else None,
-            "is_current_user": (
-                request.user.is_authenticated and profile.user_id == request.user.id
-            ),
-        })
-
+    limit = request.query_params.get("limit", "5")
+    entries = build_leaderboard(
+        request_user=request.user,
+        sort=sort_by,
+        limit=limit,
+    )
     serializer = LeaderboardEntrySerializer(entries, many=True)
     return Response(serializer.data)
 
@@ -98,17 +91,14 @@ def claim_daily_reward(request):
     xp_reward = 10 * min(profile.daily_streak, 10)  # Max 100 XP for 10+ day streak
     coin_reward = 5 * min(profile.daily_streak, 10)
 
-    profile.add_xp(xp_reward)
+    award_xp(
+        request.user,
+        xp_reward,
+        "streak",
+        f"Day {profile.daily_streak} streak bonus",
+    )
     profile.coins += coin_reward
     profile.save(update_fields=["coins"])
-
-    # Log XP
-    XPHistory.objects.create(
-        user=request.user,
-        amount=xp_reward,
-        source="streak",
-        description=f"Day {profile.daily_streak} streak bonus",
-    )
 
     return Response({
         "message": f"Day {profile.daily_streak} streak! 🔥",

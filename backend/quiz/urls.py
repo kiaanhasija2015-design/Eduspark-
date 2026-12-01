@@ -9,5 +9,6 @@ urlpatterns = [
     path("attempt/", views.submit_attempt, name="submit-attempt"),
     path("attempt/<int:attempt_id>/results/", views.attempt_results, name="attempt-results"),
     path("daily-challenge/", views.daily_challenge, name="daily-challenge"),
+    path("daily-challenge/generate/", views.generate_daily_challenge, name="daily-challenge-generate"),
     path("important-questions/", views.important_questions, name="important-questions"),
 ]

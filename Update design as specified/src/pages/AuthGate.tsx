@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError, setAuthToken } from '../api/client'
 import { authService, type AuthSession } from '../api/services'
-import type { ThemeMode } from '../App'
+import { PASSWORD_HINT, passwordStrengthError } from '../utils/passwordStrength'
 import GoogleSignInButton from '../components/GoogleSignInButton'
-import ThemeToggle from '../components/ThemeToggle'
+import SubjectMultiSelect from '../components/SubjectMultiSelect'
+import { curriculumService } from '../api/services'
 import './AuthGate.css'
 
 interface Props {
   notice: string | null
   onAuthed: (session: AuthSession) => void
-  mode: ThemeMode
-  onModeChange: (mode: ThemeMode) => void
 }
 
 const CLASSES = [
@@ -31,12 +30,17 @@ const CLASSES = [
 const SENIOR = new Set(['X', 'XI', 'XII'])
 const BOARDS = ['CBSE', 'ICSE', 'IGCSE', 'IB', 'CISCE', 'State Board']
 const STREAMS = ['Science', 'Commerce', 'Humanities', 'Vocational']
-const SUBJECTS = [
-  'Mathematics', 'Science', 'Physics', 'Chemistry', 'Biology', 'English', 'Hindi',
-  'Social Science', 'History', 'Geography', 'Computer Science', 'Accountancy',
-  'Economics', 'Business Studies', 'Sanskrit', 'Art',
-]
 const GOALS = ['School studies', 'Board exams', 'Homework help', 'Concept clarity', 'Olympiads']
+
+const ROMAN_TO_NUMBER: Record<string, number> = {
+  I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12,
+}
+
+function boardMatchesApiName(apiName: string, selected: string) {
+  if (apiName === selected) return true
+  if (selected === 'State Board' && apiName === 'STATE') return true
+  return apiName.toLowerCase() === selected.toLowerCase()
+}
 
 const EMPTY_SIGNUP = {
   full_name: '',
@@ -47,7 +51,6 @@ const EMPTY_SIGNUP = {
   class_roman: '',
   board_code: '',
   stream: '',
-  favourite_subject: '',
   study_goal: '',
 }
 
@@ -57,7 +60,7 @@ function fieldText(error: unknown) {
   return typeof error === 'string' ? error : ''
 }
 
-export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props) {
+export default function AuthGate({ notice, onAuthed }: Props) {
   const [panel, setPanel] = useState<Panel>('home')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -65,6 +68,14 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState(notice || '')
   const [busy, setBusy] = useState(false)
+  const [signupOtp, setSignupOtp] = useState('')
+  const [otpSent, setOtpSent] = useState(false)
+  const [emailVerified, setEmailVerified] = useState(false)
+  const [emailVerificationToken, setEmailVerificationToken] = useState('')
+  const [verifyBusy, setVerifyBusy] = useState(false)
+  const [studySubjects, setStudySubjects] = useState<string[]>([])
+  const [classSubjectOptions, setClassSubjectOptions] = useState<string[]>([])
+  const [subjectsLoading, setSubjectsLoading] = useState(false)
   const [googleClientId, setGoogleClientId] = useState(
     () => (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || '',
   )
@@ -78,6 +89,51 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
       })
       .catch(() => {})
   }, [googleClientId])
+
+  const needsStream = SENIOR.has(signup.class_roman)
+
+  const subjectsReady = Boolean(
+    signup.class_roman && signup.board_code && (!needsStream || signup.stream),
+  )
+
+  useEffect(() => {
+    if (!subjectsReady) {
+      setClassSubjectOptions([])
+      setStudySubjects([])
+      return
+    }
+
+    const classNumber = ROMAN_TO_NUMBER[signup.class_roman]
+    if (!classNumber) return
+
+    let cancelled = false
+    setSubjectsLoading(true)
+
+    ;(async () => {
+      try {
+        const levels = await curriculumService.getClasses()
+        const level = levels.find((row) => row.number === classNumber)
+        if (!level) return
+        const { boards } = await curriculumService.getBoardsForClass(level.id)
+        const board = boards.find((row) => boardMatchesApiName(row.name, signup.board_code))
+        if (!board) return
+        const stream = needsStream ? signup.stream : undefined
+        const data = await curriculumService.getSubjectsForBoard(board.id, level.id, stream)
+        if (cancelled) return
+        const names = data.subjects.map((subject) => subject.name)
+        setClassSubjectOptions(names)
+        setStudySubjects((current) => current.filter((name) => names.includes(name)))
+      } catch {
+        if (!cancelled) setClassSubjectOptions([])
+      } finally {
+        if (!cancelled) setSubjectsLoading(false)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [signup.class_roman, signup.board_code, signup.stream, subjectsReady, needsStream])
 
   const handleGoogleCredential = useCallback(
     async (credential: string) => {
@@ -97,11 +153,16 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
     [],
   )
 
-  const needsStream = SENIOR.has(signup.class_roman)
-  const storyButtons = useMemo(() => ([
-    { id: 'signin' as const, label: 'Sign in' },
-    { id: 'signup' as const, label: 'Sign up' },
-  ]), [])
+  const authModalOpen = panel === 'signin' || panel === 'signup'
+
+  useEffect(() => {
+    if (!authModalOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') open('home')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [authModalOpen])
 
   const open = (next: Panel) => {
     setPanel(next)
@@ -126,7 +187,9 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
       setFormError(error.fields._form || (fieldKeys.length ? '' : error.message))
       return
     }
-    setFormError('EduSpark could not be reached. Check that the server is running and try again.')
+    setFormError(
+      'EduSpark could not be reached. Start Django on port 8000, then use http://localhost:8443 (or refresh after npm run dev).',
+    )
   }
 
   const submitSignIn = async (event: FormEvent) => {
@@ -152,13 +215,20 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
     const next: Record<string, string> = {}
     if (signup.full_name.trim().length < 2) next.full_name = 'Name must be at least 2 characters.'
     if (!signup.email.trim()) next.email = 'Email is required.'
-    if (signup.password.length < 8) next.password = 'Password must be at least 8 characters.'
+    else if (!emailVerified || !emailVerificationToken) {
+      next.email_verification = 'Verify your email before creating an account.'
+    }
+    if (!signup.password) next.password = 'Password is required.'
+    else {
+      const passwordError = passwordStrengthError(signup.password)
+      if (passwordError) next.password = passwordError
+    }
     if (signup.password !== signup.password_confirm) next.password_confirm = 'Passwords do not match.'
     if (signup.bio.trim().length < 8) next.bio = 'Tell us a little more in your bio.'
     if (!signup.class_roman) next.class_roman = 'Choose a class from I to XII.'
     if (!signup.board_code) next.board_code = 'Choose your board.'
     if (needsStream && !signup.stream) next.stream = 'Classes X, XI, and XII need a stream.'
-    if (!signup.favourite_subject) next.favourite_subject = 'Choose a favourite subject.'
+    if (!studySubjects.length) next.study_subjects = 'Pick at least one subject you want to study.'
     if (!signup.study_goal) next.study_goal = 'Choose what you want help with.'
     setErrors(next)
     setFormError('')
@@ -171,6 +241,8 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
         email: signup.email.trim(),
         bio: signup.bio.trim(),
         stream: needsStream ? signup.stream : '',
+        study_subjects: studySubjects,
+        email_verification_token: emailVerificationToken,
       }))
     } catch (error) {
       fail(error)
@@ -185,114 +257,141 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
       if (key === 'class_roman' && !SENIOR.has(value)) next.stream = ''
       return next
     })
+    if (key === 'class_roman' || key === 'board_code' || key === 'stream') {
+      setStudySubjects([])
+    }
+    if (key === 'email') {
+      setSignupOtp('')
+      setOtpSent(false)
+      setEmailVerified(false)
+      setEmailVerificationToken('')
+    }
+  }
+
+  const handleEmailVerify = async () => {
+    const address = signup.email.trim()
+    if (!address) {
+      setErrors({ email: 'Email is required.' })
+      return
+    }
+    setVerifyBusy(true)
+    setFormError('')
+    setErrors((current) => {
+      const next = { ...current }
+      delete next.email_verification
+      delete next.signup_otp
+      return next
+    })
+    try {
+      if (!otpSent) {
+        await authService.signupSendOtp(address)
+        setOtpSent(true)
+        setFormError('We sent a 6-digit code to your email. It expires in 10 minutes.')
+        return
+      }
+      const code = signupOtp.trim()
+      if (!code) {
+        setErrors((current) => ({ ...current, signup_otp: 'Enter the code from your email.' }))
+        return
+      }
+      const result = await authService.signupVerifyOtp(address, code)
+      setEmailVerificationToken(result.email_verification_token)
+      setEmailVerified(true)
+      setFormError('Email verified. You can finish signing up.')
+    } catch (error) {
+      fail(error)
+    } finally {
+      setVerifyBusy(false)
+    }
   }
 
   return (
-    <main className="gate">
-      <div className="gate-theme-bar">
-        <ThemeToggle mode={mode} onModeChange={onModeChange} className="theme-toggle--gate" />
-      </div>
-      <section className="gate-story">
-        <div>
-          <div className="gate-mark"><i>E</i> EduSpark</div>
-          <h1>A desk for <em>Classes I–XII</em>, shaped around your board.</h1>
-          <p className="gate-lead">
-            Sign in once and EduSpark keeps a 48-hour session. Your class, board, stream, and favourite subject travel with you into lessons, quizzes, and the AI tutor.
-          </p>
-          <div className="roman-rail" aria-hidden="true">
-            {CLASSES.map(([roman]) => <span key={roman}>{roman}</span>)}
-          </div>
-          <ul className="gate-points">
-            <li>
-              <span className="point-icon">I</span>
-              <div>
-                <strong>Class in Roman numerals</strong>
-                <p>From Class I through Class XII, including senior streams.</p>
+    <main className="gate gate--home">
+      <section className="gate-hero">
+        <div className="gate-hero-page">
+            <header className="gate-hero__nav">
+              <div className="gate-hero__brand" aria-label="EduSpark home">
+                <i>E</i>
+                <span>EduSpark</span>
               </div>
-            </li>
-            <li>
-              <span className="point-icon">CB</span>
-              <div>
-                <strong>CBSE, ICSE, IGCSE, IB, CISCE</strong>
-                <p>Pick the board your school actually follows.</p>
+              <div className="gate-hero__actions">
+                <button
+                  type="button"
+                  className={`gate-hero__btn ghost${panel === 'signin' ? ' is-active' : ''}`}
+                  onClick={() => open('signin')}
+                >
+                  Sign in
+                </button>
+                <button
+                  type="button"
+                  className={`gate-hero__btn primary${panel === 'signup' ? ' is-active' : ''}`}
+                  onClick={() => open('signup')}
+                >
+                  Sign up
+                </button>
               </div>
-            </li>
-            <li>
-              <span className="point-icon">✦</span>
-              <div>
-                <strong>Practice that remembers you</strong>
-                <p>Notes, mock tests, and a tutor that starts from your favourite subject.</p>
-              </div>
-            </li>
-          </ul>
-        </div>
-        <div className="gate-actions">
-          {storyButtons.map((button) => (
-            <button
-              key={button.id}
-              type="button"
-              className={`gate-btn ${panel === button.id ? 'is-active' : button.id === 'signup' ? 'primary' : 'ghost'}`}
-              onClick={() => open(button.id)}
-            >
-              {button.label}
-            </button>
-          ))}
+            </header>
+
+            <div className={`gate-hero__backdrop${authModalOpen ? ' is-blurred' : ''}`}>
+            <div className="gate-hero__floats" aria-hidden="true">
+              <span className="float float--1">📐</span>
+              <span className="float float--2">🔬</span>
+              <span className="float float--3">📚</span>
+              <span className="float float--4">🔭</span>
+              <span className="float float--5">🎨</span>
+              <span className="float float--6">📏</span>
+              <span className="float float--7">🧲</span>
+            </div>
+
+            <div className="gate-hero__content">
+              {!authModalOpen && formError && (
+                <div className="form-alert gate-hero__alert" role="alert">{formError}</div>
+              )}
+              <p className="gate-hero__badge">
+                <span className="gate-pulse" />
+                AI-Powered Learning for Classes I–XII
+              </p>
+              <h1 className="gate-hero__title">
+                Learn Smarter with{' '}
+                <span className="gate-hero__accent">AI-Powered</span>
+                <br />
+                Education
+              </h1>
+              <p className="gate-hero__sub">
+                Master every subject from Class I to XII with personalized AI tutoring, gamified lessons,
+                interactive quizzes, and smart revision tools—shaped around your board and the subjects you pick.
+              </p>
+            </div>
+            </div>
         </div>
       </section>
 
-      <section className="gate-panel">
-        {panel === 'home' && (
-          <div className="gate-launch">
-            <div className="gate-launch__glow" aria-hidden="true" />
-            <div className="gate-launch__inner">
-              <p className="gate-launch__eyebrow">
-                <span className="gate-pulse" />
-                Built for CBSE · ICSE · IGCSE · IB & more
-              </p>
-              {formError && <div className="form-alert" role="alert">{formError}</div>}
-              <h2 className="gate-launch__title">
-                Turn your <span className="gate-launch__gradient">class & board</span>
-                <br />
-                into a personal study OS.
-              </h2>
-              <p className="gate-launch__lead">
-                One signup. Your profile, tutor, quizzes, and notes remember Class I–XII—streams included for senior years.
-              </p>
-              <div className="gate-launch__chips" aria-hidden="true">
-                {['48h secure sessions', 'AI tutor', 'Daily challenges', 'Leaderboard'].map((tag) => (
-                  <span key={tag}>{tag}</span>
-                ))}
-              </div>
-              <div className="gate-paths">
-                <button type="button" className="gate-path gate-path--new" onClick={() => open('signup')}>
-                  <span className="gate-path__badge">New</span>
-                  <span className="gate-path__icon" aria-hidden="true">✦</span>
-                  <span className="gate-path__body">
-                    <strong>Create your desk</strong>
-                    <span>Name, class, board, stream & goals—set once, study everywhere.</span>
-                  </span>
-                  <span className="gate-path__arrow" aria-hidden="true">→</span>
-                </button>
-                <button type="button" className="gate-path gate-path--back" onClick={() => open('signin')}>
-                  <span className="gate-path__badge gate-path__badge--muted">Back</span>
-                  <span className="gate-path__icon gate-path__icon--soft" aria-hidden="true">↩</span>
-                  <span className="gate-path__body">
-                    <strong>Pick up where you left off</strong>
-                    <span>Sign in with email—we verify your session in the database.</span>
-                  </span>
-                  <span className="gate-path__arrow" aria-hidden="true">→</span>
-                </button>
-              </div>
-              <p className="gate-launch__foot">
-                Same browser, valid token? You skip this screen and land on your dashboard.
-              </p>
-            </div>
-          </div>
-        )}
+      {authModalOpen && (
+        <>
+          <button
+            type="button"
+            className="gate-modal-backdrop"
+            aria-label="Close dialog"
+            onClick={() => open('home')}
+          />
+          <div
+            className={`gate-modal${panel === 'signup' ? ' gate-modal--wide' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={panel === 'signin' ? 'gate-signin-title' : 'gate-signup-title'}
+          >
+            <button
+              type="button"
+              className="gate-modal__close"
+              aria-label="Close"
+              onClick={() => open('home')}
+            >
+              ×
+            </button>
 
         {panel === 'signin' && (
-          <form className="gate-card" onSubmit={submitSignIn} noValidate>
-            <h2>Sign in</h2>
+          <form className="gate-card gate-card--modal" onSubmit={submitSignIn} noValidate>
+            <h2 id="gate-signin-title">Sign in</h2>
             <p className="sub">Use the email and password from your EduSpark account.</p>
             {formError && <div className="form-alert" role="alert">{formError}</div>}
             <div className="form-grid">
@@ -328,6 +427,10 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
                     onCredential={handleGoogleCredential}
                     onError={(msg) => setFormError(msg)}
                   />
+                  <p className="google-hint">
+                    Google Cloud → Credentials → your <strong>Web</strong> client → Authorized JavaScript origins must include{' '}
+                    <code>{window.location.origin}</code> (no trailing slash).
+                  </p>
                 </>
               ) : (
                 <p className="google-hint">
@@ -337,23 +440,62 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
             </div>
             <p className="switch-line">
               New here? <button type="button" onClick={() => open('signup')}>Create an account</button>
+              {' · '}
+              <button type="button" onClick={() => open('home')}>Back to home</button>
             </p>
           </form>
         )}
 
         {panel === 'signup' && (
-          <form className="gate-card" onSubmit={submitSignUp} noValidate>
-            <h2>Create your desk</h2>
+          <form className="gate-card gate-card--modal" onSubmit={submitSignUp} noValidate>
+            <h2 id="gate-signup-title">Create your desk</h2>
             <p className="sub">This becomes your profile. Classes X–XII also choose a stream.</p>
             {formError && <div className="form-alert" role="alert">{formError}</div>}
             <div className="form-grid two">
               <Field label="Name" error={errors.full_name}>
                 <input value={signup.full_name} autoComplete="name" onChange={(event) => setSignupField('full_name', event.target.value)} />
               </Field>
-              <Field label="Email" error={errors.email}>
-                <input type="email" autoComplete="email" value={signup.email} onChange={(event) => setSignupField('email', event.target.value)} />
+              <Field
+                className="span-2"
+                label="Email"
+                error={errors.email || errors.email_verification}
+              >
+                <div className="email-verify-row">
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    value={signup.email}
+                    readOnly={emailVerified}
+                    aria-invalid={Boolean(errors.email || errors.email_verification)}
+                    onChange={(event) => setSignupField('email', event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="email-verify-btn"
+                    disabled={verifyBusy || emailVerified}
+                    onClick={() => void handleEmailVerify()}
+                  >
+                    {verifyBusy ? '…' : emailVerified ? 'Verified' : 'Verify'}
+                  </button>
+                </div>
+                {emailVerified && <span className="field-hint">Email verified.</span>}
+                {!emailVerified && otpSent && (
+                  <div className="email-otp-row">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      placeholder="6-digit code"
+                      value={signupOtp}
+                      aria-invalid={Boolean(errors.signup_otp)}
+                      onChange={(event) => setSignupOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                    />
+                  </div>
+                )}
+                {errors.signup_otp && <span className="err">{errors.signup_otp}</span>}
               </Field>
-              <Field label="Password" error={errors.password}>
+              <Field label="Password" error={errors.password} hint={PASSWORD_HINT}>
                 <input type="password" autoComplete="new-password" value={signup.password} onChange={(event) => setSignupField('password', event.target.value)} />
               </Field>
               <Field label="Confirm password" error={errors.password_confirm}>
@@ -387,11 +529,24 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
                   </select>
                 </Field>
               )}
-              <Field label="Favourite subject" error={errors.favourite_subject}>
-                <select value={signup.favourite_subject} onChange={(event) => setSignupField('favourite_subject', event.target.value)}>
-                  <option value="">Select subject</option>
-                  {SUBJECTS.map((subject) => <option key={subject} value={subject}>{subject}</option>)}
-                </select>
+              <Field
+                className="span-2"
+                label="Subjects you want to study"
+                error={errors.study_subjects}
+                hint={
+                  subjectsReady
+                    ? 'Add subjects for your class. Only these will appear on your desk.'
+                    : 'Choose class, board' + (needsStream ? ', and stream' : '') + ' first.'
+                }
+              >
+                <SubjectMultiSelect
+                  options={classSubjectOptions}
+                  value={studySubjects}
+                  onChange={setStudySubjects}
+                  loading={subjectsLoading}
+                  disabled={!subjectsReady}
+                  placeholder={subjectsReady ? 'Add a subject' : 'Select class and board first'}
+                />
               </Field>
               <Field label="I want help with" error={errors.study_goal}>
                 <select value={signup.study_goal} onChange={(event) => setSignupField('study_goal', event.target.value)}>
@@ -399,16 +554,26 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
                   {GOALS.map((goal) => <option key={goal} value={goal}>{goal}</option>)}
                 </select>
               </Field>
-              <button className="gate-btn ink span-2" type="submit" disabled={busy} style={{ gridColumn: '1 / -1' }}>
+              <button
+                className="gate-btn ink span-2"
+                type="submit"
+                disabled={busy || !emailVerified}
+                style={{ gridColumn: '1 / -1' }}
+                title={emailVerified ? undefined : 'Verify your email first'}
+              >
                 {busy ? 'Creating account…' : 'Sign up'}
               </button>
             </div>
             <p className="switch-line">
               Already have an account? <button type="button" onClick={() => open('signin')}>Sign in</button>
+              {' · '}
+              <button type="button" onClick={() => open('home')}>Back to home</button>
             </p>
           </form>
         )}
-      </section>
+          </div>
+        </>
+      )}
     </main>
   )
 }
@@ -416,11 +581,13 @@ export default function AuthGate({ notice, onAuthed, mode, onModeChange }: Props
 function Field({
   label,
   error,
+  hint,
   className,
   children,
 }: {
   label: string
   error?: string
+  hint?: string
   className?: string
   children: ReactNode
 }) {
@@ -428,6 +595,7 @@ function Field({
     <div className={`field ${className || ''}`}>
       <label>{label}</label>
       {children}
+      {hint && !error && <span className="field-hint">{hint}</span>}
       {fieldText(error) && <span className="err">{error}</span>}
     </div>
   )

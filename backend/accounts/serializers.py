@@ -2,8 +2,12 @@
 Serializers for user authentication, registration, and profile management.
 """
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
+
 from .models import User, StudentProfile
+from .password_validation import password_strength_error
 
 
 ROMAN_BY_NUMBER = {
@@ -121,13 +125,21 @@ class RegisterSerializer(serializers.Serializer):
         allow_blank=True,
         trim_whitespace=True,
     )
-    favourite_subject = serializers.CharField(
-        trim_whitespace=True,
-        error_messages=_required("Favourite subject"),
+    study_subjects = serializers.ListField(
+        child=serializers.CharField(trim_whitespace=True),
+        min_length=1,
+        error_messages={
+            "min_length": "Pick at least one subject you want to study.",
+            "required": "Pick at least one subject you want to study.",
+        },
     )
     study_goal = serializers.CharField(
         trim_whitespace=True,
         error_messages=_required("Study goal"),
+    )
+    email_verification_token = serializers.CharField(
+        write_only=True,
+        error_messages=_required("Email verification"),
     )
 
     def validate_full_name(self, value):
@@ -142,6 +154,20 @@ class RegisterSerializer(serializers.Serializer):
                 "An account with this email already exists. Sign in instead."
             )
         return email
+
+    def validate_password(self, value):
+        message = password_strength_error(value)
+        if message:
+            raise serializers.ValidationError(message)
+        user = User(
+            email=(self.initial_data.get("email") or "").strip().lower(),
+            full_name=(self.initial_data.get("full_name") or "").strip(),
+        )
+        try:
+            validate_password(value, user=user)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(list(exc.messages))
+        return value
 
     def validate_bio(self, value):
         if len(value) < 8:
@@ -162,11 +188,21 @@ class RegisterSerializer(serializers.Serializer):
             )
         return canonical
 
-    def validate_favourite_subject(self, value):
-        canonical = FAVOURITE_SUBJECTS.get(value.strip().lower())
-        if not canonical:
-            raise serializers.ValidationError("Choose a favourite subject from the list.")
-        return canonical
+    def validate_study_subjects(self, value):
+        cleaned = []
+        seen = set()
+        for item in value:
+            name = (item or "").strip()
+            if not name:
+                continue
+            key = name.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            cleaned.append(name)
+        if not cleaned:
+            raise serializers.ValidationError("Pick at least one subject you want to study.")
+        return cleaned
 
     def validate_study_goal(self, value):
         canonical = STUDY_GOALS.get(value.strip().lower())
@@ -179,6 +215,18 @@ class RegisterSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"password_confirm": "Passwords do not match."}
             )
+
+        from .signup_email import assert_signup_verification
+
+        token = (data.get("email_verification_token") or "").strip()
+        if not token:
+            raise serializers.ValidationError(
+                {"email_verification_token": "Verify your email before creating an account."}
+            )
+        try:
+            assert_signup_verification(data["email"], token)
+        except ValueError as exc:
+            raise serializers.ValidationError({"email_verification_token": str(exc)}) from exc
 
         class_number = NUMBER_BY_ROMAN[data["class_roman"]]
         stream_raw = (data.get("stream") or "").strip()
@@ -198,15 +246,42 @@ class RegisterSerializer(serializers.Serializer):
         else:
             data["stream"] = ""
 
+        study_subjects = data.get("study_subjects") or []
+        from curriculum.subject_options import subject_names_for_class_board
+
+        allowed = set(
+            subject_names_for_class_board(
+                class_number,
+                data["board_code"],
+                data.get("stream") or "",
+            )
+        )
+        if not allowed:
+            raise serializers.ValidationError(
+                {"study_subjects": "No subjects found for this class and board. Run seed_curriculum first."}
+            )
+        invalid = [s for s in study_subjects if s not in allowed]
+        if invalid:
+            raise serializers.ValidationError(
+                {
+                    "study_subjects": f"These subjects are not offered for your class: {', '.join(invalid)}."
+                }
+            )
+
         data["class_number"] = class_number
+        data["favourite_subject"] = study_subjects[0]
         return data
 
     def create(self, validated_data):
         from curriculum.models import Board, ClassLevel
 
+        from .signup_email import consume_signup_verification
+
+        verification_token = validated_data.pop("email_verification_token").strip()
         validated_data.pop("password_confirm")
         password = validated_data.pop("password")
         class_number = validated_data.pop("class_number")
+        study_subjects = validated_data.pop("study_subjects")
         profile_fields = {
             "bio": validated_data.pop("bio"),
             "class_roman": validated_data.pop("class_roman"),
@@ -214,6 +289,7 @@ class RegisterSerializer(serializers.Serializer):
             "board_code": validated_data.pop("board_code"),
             "stream": validated_data.pop("stream"),
             "favourite_subject": validated_data.pop("favourite_subject"),
+            "study_subjects": study_subjects,
             "study_goal": validated_data.pop("study_goal"),
         }
         user = User.objects.create_user(
@@ -226,9 +302,28 @@ class RegisterSerializer(serializers.Serializer):
             user=user,
             class_level=ClassLevel.objects.filter(number=class_number).first(),
             board=Board.objects.filter(name__iexact=profile_fields["board_code"]).first(),
+            friends_discoverable=True,
             **profile_fields,
         )
+        consume_signup_verification(user.email, verification_token)
+        user.is_email_verified = True
+        user.save(update_fields=["is_email_verified"])
         return user
+
+
+class SignupSendOtpSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
+class SignupVerifyOtpSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    otp = serializers.CharField(max_length=6, trim_whitespace=True)
+
+    def validate_email(self, value):
+        return value.strip().lower()
 
 
 class LoginSerializer(serializers.Serializer):
@@ -291,14 +386,14 @@ class StudentProfileSerializer(serializers.ModelSerializer):
         model = StudentProfile
         fields = [
             "id", "user", "bio", "class_number", "class_roman", "class_name",
-            "board_code", "board_name", "stream", "favourite_subject", "study_goal",
-            "xp_points", "coins", "level", "daily_streak",
+            "board_code", "board_name", "stream", "favourite_subject", "study_subjects", "study_goal",
+            "xp_points", "coins", "level", "daily_xp_goal", "daily_streak",
             "longest_streak", "total_study_time_minutes",
             "total_questions_solved", "total_chapters_completed",
             "created_at", "updated_at",
         ]
         read_only_fields = [
-            "xp_points", "coins", "level", "daily_streak",
+            "xp_points", "coins", "level", "daily_xp_goal", "daily_streak",
             "longest_streak", "total_study_time_minutes",
             "total_questions_solved", "total_chapters_completed",
         ]

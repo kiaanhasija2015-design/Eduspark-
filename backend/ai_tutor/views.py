@@ -7,6 +7,7 @@ from rest_framework.response import Response
 
 from .models import ChatSession, ChatMessage
 from .serializers import (
+    ChatMessageSerializer,
     ChatSessionSerializer,
     ChatSessionDetailSerializer,
     SendMessageSerializer,
@@ -40,12 +41,14 @@ def send_message(request):
         title = user_message[:60] + ("..." if len(user_message) > 60 else "")
         session = ChatSession.objects.create(user=request.user, title=title)
 
-    # Save user message
-    ChatMessage.objects.create(session=session, role="user", content=user_message)
+    # Save user message. History for the model excludes this turn;
+    # chat_with_ai appends the current message itself.
+    user_msg = ChatMessage.objects.create(session=session, role="user", content=user_message)
 
-    # Get chat history for context
     history = list(
-        session.messages.values("role", "content").order_by("timestamp")
+        session.messages.exclude(pk=user_msg.pk)
+        .values("role", "content")
+        .order_by("timestamp")
     )
 
     # Get user's grade/board context
@@ -65,8 +68,7 @@ def send_message(request):
         subject=session.subject_context or None,
     )
 
-    # Save AI response
-    ChatMessage.objects.create(
+    ai_msg = ChatMessage.objects.create(
         session=session, role="ai", content=ai_response
     )
 
@@ -75,19 +77,16 @@ def send_message(request):
 
     # Award XP for using AI tutor
     if hasattr(request.user, "profile"):
-        request.user.profile.add_xp(5)
+        from rewards.xp_utils import award_xp
+
+        award_xp(request.user, 5, "ai_tutor", "AI tutor message")
         request.user.profile.update_streak()
 
     return Response({
         "session_id": session.id,
-        "user_message": {
-            "role": "user",
-            "content": user_message,
-        },
-        "ai_response": {
-            "role": "ai",
-            "content": ai_response,
-        },
+        "title": session.title,
+        "user_message": ChatMessageSerializer(user_msg).data,
+        "ai_response": ChatMessageSerializer(ai_msg).data,
     })
 
 

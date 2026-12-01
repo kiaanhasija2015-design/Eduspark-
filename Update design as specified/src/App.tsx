@@ -11,6 +11,7 @@ import Profile from './pages/Profile'
 import SavedNotes from './pages/SavedNotes'
 import ExamPrep from './pages/ExamPrep'
 import DailyChallenge from './pages/DailyChallenge'
+import Friends from './pages/Friends'
 import AuthGate from './pages/AuthGate'
 import { clearAuthToken, getAuthToken } from './api/client'
 import { authService, type AuthProfile, type AuthSession, type AuthUser } from './api/services'
@@ -29,6 +30,7 @@ export type Page =
   | 'saved-notes'
   | 'exam-prep'
   | 'daily-challenge'
+  | 'friends'
 
 export type ThemeMode = 'light' | 'dark' | 'sea-blue' | 'blood-red'
 
@@ -123,13 +125,13 @@ export default function App() {
   }
 
   if (auth.status === 'guest') {
-    return <AuthGate notice={auth.notice} onAuthed={enterApp} mode={mode} onModeChange={setMode} />
+    return <AuthGate notice={auth.notice} onAuthed={enterApp} />
   }
 
   const renderPage = () => {
     switch (page) {
       case 'dashboard':
-        return <Dashboard navigate={navigate} />
+        return <Dashboard navigate={navigate} user={auth.user} profile={auth.profile} />
       case 'classes':
         return <ClassSelection navigate={navigate} profile={auth.profile} />
       case 'board':
@@ -143,7 +145,7 @@ export default function App() {
       case 'subjects':
         return <Subjects navigate={navigate} selectedClass={selectedClass} selectedBoard={selectedBoard} />
       case 'ai-tutor':
-        return <AITutor navigate={navigate} />
+        return <AITutor navigate={navigate} userName={auth.user.full_name} />
       case 'quiz':
         return <Quiz navigate={navigate} />
       case 'leaderboard':
@@ -160,13 +162,15 @@ export default function App() {
           />
         )
       case 'saved-notes':
-        return <SavedNotes navigate={navigate} />
+        return <SavedNotes navigate={navigate} userId={auth.user.id} />
       case 'exam-prep':
         return <ExamPrep navigate={navigate} selectedClass={selectedClass} selectedBoard={selectedBoard} />
       case 'daily-challenge':
-        return <DailyChallenge navigate={navigate} />
+        return <DailyChallenge navigate={navigate} profile={auth.profile} />
+      case 'friends':
+        return <Friends navigate={navigate} user={auth.user} />
       default:
-        return <Dashboard navigate={navigate} />
+        return <Dashboard navigate={navigate} user={auth.user} profile={auth.profile} />
     }
   }
 
@@ -174,7 +178,7 @@ export default function App() {
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--background)' }}>
-      <Navbar page={page} navigate={navigate} initial={initial} mode={mode} onModeChange={setMode} onSignOut={signOut} />
+      <Navbar page={page} navigate={navigate} initial={initial} onSignOut={signOut} />
       {renderPage()}
     </div>
   )
