@@ -85,9 +85,12 @@ class DailyChallengeSerializer(serializers.ModelSerializer):
 
 class GenerateQuizSerializer(serializers.Serializer):
     """Input for AI quiz generation."""
-    grade = serializers.IntegerField(min_value=1, max_value=10)
-    board = serializers.CharField(max_length=10)
+    grade = serializers.IntegerField(min_value=1, max_value=12)
+    board = serializers.CharField(max_length=20)
     topic = serializers.CharField(max_length=200)
+    subject = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    chapter_id = serializers.IntegerField(required=False, allow_null=True)
+    force_ai = serializers.BooleanField(required=False, default=False)
     question_type = serializers.CharField(max_length=20, required=False, default="mcq")
     num_questions = serializers.IntegerField(min_value=1, max_value=20, default=5)
     difficulty = serializers.CharField(max_length=10, required=False, default="medium")
@@ -96,3 +99,14 @@ class GenerateQuizSerializer(serializers.Serializer):
 class DailyChallengeGenerateSerializer(serializers.Serializer):
     subject = serializers.CharField(max_length=100)
     difficulty = serializers.ChoiceField(choices=["easy", "medium", "hard"])
+    use_ai = serializers.BooleanField(required=False, default=False)
+
+
+class DailyChallengeAnswerSerializer(serializers.Serializer):
+    question_id = serializers.IntegerField()
+    user_answer = serializers.CharField(allow_blank=True, max_length=500)
+
+
+class DailyChallengeCompleteSerializer(serializers.Serializer):
+    answers = DailyChallengeAnswerSerializer(many=True)
+    time_taken_seconds = serializers.IntegerField(required=False, default=0, min_value=0)

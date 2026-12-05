@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError, setAuthToken } from '../api/client'
 import { authService, type AuthSession } from '../api/services'
 import { PASSWORD_HINT, passwordStrengthError } from '../utils/passwordStrength'
 import GoogleSignInButton from '../components/GoogleSignInButton'
 import SubjectMultiSelect from '../components/SubjectMultiSelect'
 import { curriculumService } from '../api/services'
+import logoCircle from '../imports/logo-circle.png'
 import './AuthGate.css'
 
 interface Props {
@@ -153,16 +154,13 @@ export default function AuthGate({ notice, onAuthed }: Props) {
     [],
   )
 
-  const authModalOpen = panel === 'signin' || panel === 'signup'
-
-  useEffect(() => {
-    if (!authModalOpen) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') open('home')
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [authModalOpen])
+  const storyButtons = useMemo(
+    () => [
+      { id: 'signin' as const, label: 'Sign in' },
+      { id: 'signup' as const, label: 'Sign up' },
+    ],
+    [],
+  )
 
   const open = (next: Panel) => {
     setPanel(next)
@@ -306,91 +304,110 @@ export default function AuthGate({ notice, onAuthed }: Props) {
   }
 
   return (
-    <main className="gate gate--home">
-      <section className="gate-hero">
-        <div className="gate-hero-page">
-            <header className="gate-hero__nav">
-              <div className="gate-hero__brand" aria-label="EduSpark home">
-                <i>E</i>
-                <span>EduSpark</span>
+    <main className="gate">
+      <section className="gate-story">
+        <div className="gate-brand" aria-label="EduSpark">
+          <img src={logoCircle} alt="" className="gate-brand__logo" />
+          <span className="gate-brand__name">EduSpark</span>
+        </div>
+        <div className="gate-story__body">
+          <h1>A desk for <em>Classes I–XII</em>, shaped around your board.</h1>
+          <p className="gate-lead">
+            Sign in once and EduSpark keeps a 48-hour session. Your class, board, stream, and subjects travel with you into lessons, quizzes, and the AI tutor.
+          </p>
+          <div className="roman-rail" aria-hidden="true">
+            {CLASSES.map(([roman]) => <span key={roman}>{roman}</span>)}
+          </div>
+          <ul className="gate-points">
+            <li>
+              <span className="point-icon">I</span>
+              <div>
+                <strong>Class in Roman numerals</strong>
+                <p>From Class I through Class XII, including senior streams.</p>
               </div>
-              <div className="gate-hero__actions">
-                <button
-                  type="button"
-                  className={`gate-hero__btn ghost${panel === 'signin' ? ' is-active' : ''}`}
-                  onClick={() => open('signin')}
-                >
-                  Sign in
-                </button>
-                <button
-                  type="button"
-                  className={`gate-hero__btn primary${panel === 'signup' ? ' is-active' : ''}`}
-                  onClick={() => open('signup')}
-                >
-                  Sign up
-                </button>
+            </li>
+            <li>
+              <span className="point-icon">CB</span>
+              <div>
+                <strong>CBSE, ICSE, IGCSE, IB, CISCE</strong>
+                <p>Pick the board your school actually follows.</p>
               </div>
-            </header>
-
-            <div className={`gate-hero__backdrop${authModalOpen ? ' is-blurred' : ''}`}>
-            <div className="gate-hero__floats" aria-hidden="true">
-              <span className="float float--1">📐</span>
-              <span className="float float--2">🔬</span>
-              <span className="float float--3">📚</span>
-              <span className="float float--4">🔭</span>
-              <span className="float float--5">🎨</span>
-              <span className="float float--6">📏</span>
-              <span className="float float--7">🧲</span>
-            </div>
-
-            <div className="gate-hero__content">
-              {!authModalOpen && formError && (
-                <div className="form-alert gate-hero__alert" role="alert">{formError}</div>
-              )}
-              <p className="gate-hero__badge">
-                <span className="gate-pulse" />
-                AI-Powered Learning for Classes I–XII
-              </p>
-              <h1 className="gate-hero__title">
-                Learn Smarter with{' '}
-                <span className="gate-hero__accent">AI-Powered</span>
-                <br />
-                Education
-              </h1>
-              <p className="gate-hero__sub">
-                Master every subject from Class I to XII with personalized AI tutoring, gamified lessons,
-                interactive quizzes, and smart revision tools—shaped around your board and the subjects you pick.
-              </p>
-            </div>
-            </div>
+            </li>
+            <li>
+              <span className="point-icon">✦</span>
+              <div>
+                <strong>Practice that remembers you</strong>
+                <p>Notes, mock tests, and a tutor tuned to the subjects you pick.</p>
+              </div>
+            </li>
+          </ul>
+        </div>
+        <div className="gate-actions gate-story__actions">
+          {storyButtons.map((button) => (
+            <button
+              key={button.id}
+              type="button"
+              className={`gate-btn ${panel === button.id ? 'is-active' : button.id === 'signup' ? 'primary' : 'ghost'}`}
+              onClick={() => open(button.id)}
+            >
+              {button.label}
+            </button>
+          ))}
         </div>
       </section>
 
-      {authModalOpen && (
-        <>
-          <button
-            type="button"
-            className="gate-modal-backdrop"
-            aria-label="Close dialog"
-            onClick={() => open('home')}
-          />
-          <div
-            className={`gate-modal${panel === 'signup' ? ' gate-modal--wide' : ''}`}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={panel === 'signin' ? 'gate-signin-title' : 'gate-signup-title'}
-          >
-            <button
-              type="button"
-              className="gate-modal__close"
-              aria-label="Close"
-              onClick={() => open('home')}
-            >
-              ×
-            </button>
+      <section className="gate-panel">
+        {panel === 'home' && (
+          <div className="gate-launch">
+            <div className="gate-launch__glow" aria-hidden="true" />
+            <div className="gate-launch__inner">
+              <p className="gate-launch__eyebrow">
+                <span className="gate-pulse" />
+                Built for CBSE · ICSE · IGCSE · IB & more
+              </p>
+              {formError && <div className="form-alert" role="alert">{formError}</div>}
+              <h2 className="gate-launch__title">
+                Turn your <span className="gate-launch__gradient">class & board</span>
+                <br />
+                into a personal study OS.
+              </h2>
+              <p className="gate-launch__lead">
+                One signup. Your profile, tutor, quizzes, and notes remember Class I–XII—streams included for senior years.
+              </p>
+              <div className="gate-launch__chips" aria-hidden="true">
+                {['48h secure sessions', 'AI tutor', 'Daily challenges', 'Leaderboard'].map((tag) => (
+                  <span key={tag}>{tag}</span>
+                ))}
+              </div>
+              <div className="gate-paths">
+                <button type="button" className="gate-path gate-path--new" onClick={() => open('signup')}>
+                  <span className="gate-path__badge">New</span>
+                  <span className="gate-path__icon" aria-hidden="true">✦</span>
+                  <span className="gate-path__body">
+                    <strong>Create your desk</strong>
+                    <span>Name, class, board, stream & goals—set once, study everywhere.</span>
+                  </span>
+                  <span className="gate-path__arrow" aria-hidden="true">→</span>
+                </button>
+                <button type="button" className="gate-path gate-path--back" onClick={() => open('signin')}>
+                  <span className="gate-path__badge gate-path__badge--muted">Back</span>
+                  <span className="gate-path__icon gate-path__icon--soft" aria-hidden="true">↩</span>
+                  <span className="gate-path__body">
+                    <strong>Pick up where you left off</strong>
+                    <span>Sign in with email—we verify your session in the database.</span>
+                  </span>
+                  <span className="gate-path__arrow" aria-hidden="true">→</span>
+                </button>
+              </div>
+              <p className="gate-launch__foot">
+                Same browser, valid token? You skip this screen and land on your home page.
+              </p>
+            </div>
+          </div>
+        )}
 
         {panel === 'signin' && (
-          <form className="gate-card gate-card--modal" onSubmit={submitSignIn} noValidate>
+          <form className="gate-card" onSubmit={submitSignIn} noValidate>
             <h2 id="gate-signin-title">Sign in</h2>
             <p className="sub">Use the email and password from your EduSpark account.</p>
             {formError && <div className="form-alert" role="alert">{formError}</div>}
@@ -441,13 +458,13 @@ export default function AuthGate({ notice, onAuthed }: Props) {
             <p className="switch-line">
               New here? <button type="button" onClick={() => open('signup')}>Create an account</button>
               {' · '}
-              <button type="button" onClick={() => open('home')}>Back to home</button>
+              <button type="button" onClick={() => open('home')}>Back</button>
             </p>
           </form>
         )}
 
         {panel === 'signup' && (
-          <form className="gate-card gate-card--modal" onSubmit={submitSignUp} noValidate>
+          <form className="gate-card" onSubmit={submitSignUp} noValidate>
             <h2 id="gate-signup-title">Create your desk</h2>
             <p className="sub">This becomes your profile. Classes X–XII also choose a stream.</p>
             {formError && <div className="form-alert" role="alert">{formError}</div>}
@@ -567,13 +584,11 @@ export default function AuthGate({ notice, onAuthed }: Props) {
             <p className="switch-line">
               Already have an account? <button type="button" onClick={() => open('signin')}>Sign in</button>
               {' · '}
-              <button type="button" onClick={() => open('home')}>Back to home</button>
+              <button type="button" onClick={() => open('home')}>Back</button>
             </p>
           </form>
         )}
-          </div>
-        </>
-      )}
+      </section>
     </main>
   )
 }

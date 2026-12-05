@@ -100,7 +100,6 @@ class ExamAttempt(models.Model):
 
             award_xp(self.user, xp, "achievement", self.mock_test.title)
             self.user.profile.total_questions_solved += self.total_questions
-            self.user.profile.update_streak()
             self.user.profile.save(update_fields=["total_questions_solved"])
 
 

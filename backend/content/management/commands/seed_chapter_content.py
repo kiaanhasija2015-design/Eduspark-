@@ -1,14 +1,15 @@
-"""Fill Information, Sources, and Important Questions for every chapter (≥5 each)."""
+"""Fill chapter study content via local Llama (≥5 blocks/resources/questions per chapter)."""
 
 from django.core.management.base import BaseCommand
-from content.chapter_seed import MIN_PER_TAB, chapter_needs_seed, seed_chapter_content
+from content.chapter_llama import MIN_PER_TAB
+from content.chapter_seed import chapter_needs_seed, seed_chapter_content
 from curriculum.models import Chapter
 
 
 class Command(BaseCommand):
     help = (
-        f"Seed at least {MIN_PER_TAB} content blocks, resources, and important questions "
-        "per chapter (Wikipedia + syllabus links)."
+        f"Generate at least {MIN_PER_TAB} content blocks, resources, and practice questions "
+        "per chapter using the local Llama model (Ollama)."
     )
 
     def add_arguments(self, parser):
@@ -17,7 +18,11 @@ class Command(BaseCommand):
         parser.add_argument("--chapter-id", type=int, default=None, help="Seed a single chapter")
         parser.add_argument("--min", type=int, default=MIN_PER_TAB, dest="minimum")
         parser.add_argument("--force", action="store_true", help="Replace existing seeded content")
-        parser.add_argument("--no-internet", action="store_true", help="Skip Wikipedia fetch")
+        parser.add_argument(
+            "--no-internet",
+            action="store_true",
+            help="Deprecated (ignored). Kept for backwards-compatible CLI flags.",
+        )
         parser.add_argument("--limit", type=int, default=0, help="Max chapters to process (0 = all)")
 
     def handle(self, *args, **options):

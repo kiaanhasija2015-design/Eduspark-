@@ -160,6 +160,7 @@ def google_login_view(request):
             token,
             google_requests.Request(),
             client_id,
+            clock_skew_in_seconds=60,
         )
 
         email = idinfo.get("email")

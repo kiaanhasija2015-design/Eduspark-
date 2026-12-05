@@ -2,6 +2,7 @@
 
 import re
 
+from django.core.cache import cache
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
@@ -15,6 +16,7 @@ from .serializers import (
     QuestionSerializer,
     QuizResultSerializer,
     DailyChallengeSerializer,
+    DailyChallengeCompleteSerializer,
     DailyChallengeGenerateSerializer,
     GenerateQuizSerializer,
 )
@@ -51,42 +53,93 @@ def question_list(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def generate_quiz(request):
-    """Generate quiz questions using AI (Gemini) based on grade, board, topic."""
+    """Generate quiz questions using the local Llama model based on grade, board, topic."""
     serializer = GenerateQuizSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
 
-    # Try to find existing questions first
-    qs = Question.objects.filter(
-        subject__class_board__class_level__number=data["grade"],
-        subject__class_board__board__name__iexact=data["board"],
-        question_type=data.get("question_type", "mcq"),
-        difficulty=data.get("difficulty", "medium"),
-    )
+    questions: list = []
+    needed = data["num_questions"]
+    q_type = (data.get("question_type") or "mcq").strip().lower()
+    if q_type in ("all", "any"):
+        q_type = ""
 
-    if data.get("topic"):
-        qs = qs.filter(
-            Q(text__icontains=data["topic"])
-            | Q(chapter__title__icontains=data["topic"])
-        )
+    topic_prompt = data["topic"]
+    if data.get("subject"):
+        topic_prompt = f'{data["subject"]}: {data["topic"]}'
 
-    questions = list(qs.order_by("?")[: data["num_questions"]])
+    def _typed_chapter_qs(chapter_id: int):
+        qs = Question.objects.filter(chapter_id=chapter_id, is_important=True)
+        if q_type:
+            qs = qs.filter(question_type=q_type)
+        return qs
 
-    # If not enough questions, try AI generation
-    if len(questions) < data["num_questions"]:
-        try:
-            from ai_tutor.gemini_client import generate_quiz_questions
-            ai_questions = generate_quiz_questions(
+    chapter_id = data.get("chapter_id")
+    force_ai = bool(data.get("force_ai"))
+
+    # Instant path: chapter bank already has enough questions (no Llama wait).
+    if chapter_id and not force_ai:
+        bank_qs = _typed_chapter_qs(int(chapter_id))
+        if bank_qs.count() >= needed:
+            rows = list(bank_qs.order_by("?")[:needed])
+            serializer = QuestionSerializer(rows, many=True)
+            return Response(serializer.data)
+
+    ai_needed = needed
+    if chapter_id and not force_ai:
+        bank_count = _typed_chapter_qs(int(chapter_id)).count()
+        ai_needed = max(0, needed - bank_count)
+        if ai_needed == 0:
+            rows = list(_typed_chapter_qs(int(chapter_id)).order_by("?")[:needed])
+            serializer = QuestionSerializer(rows, many=True)
+            return Response(serializer.data)
+
+    try:
+        from ai_tutor.llama_client import generate_quiz_questions
+
+        if ai_needed > 0:
+            questions = generate_quiz_questions(
                 grade=data["grade"],
                 board=data["board"],
-                topic=data["topic"],
-                question_type=data.get("question_type", "mcq"),
-                num_questions=data["num_questions"] - len(questions),
+                topic=topic_prompt,
+                question_type=q_type or "mcq",
+                num_questions=ai_needed if not force_ai else needed,
                 difficulty=data.get("difficulty", "medium"),
             )
-            questions.extend(ai_questions)
-        except Exception:
-            pass  # Fall back to whatever questions we have
+    except Exception:
+        questions = []
+
+    def _db_fill(queryset, limit: int) -> None:
+        nonlocal questions
+        if limit <= 0:
+            return
+        exclude_ids = [q.pk for q in questions if getattr(q, "pk", None)]
+        if exclude_ids:
+            queryset = queryset.exclude(pk__in=exclude_ids)
+        for row in queryset.order_by("?")[:limit]:
+            questions.append(row)
+
+    if len(questions) < needed and chapter_id:
+        _db_fill(_typed_chapter_qs(int(chapter_id)), needed - len(questions))
+
+    if len(questions) < needed:
+        from curriculum.subject_options import resolve_board_name
+
+        board_code = resolve_board_name(data["board"])
+        qs = Question.objects.filter(
+            subject__class_board__class_level__number=data["grade"],
+            subject__class_board__board__name__iexact=board_code,
+        )
+        if data.get("subject"):
+            qs = qs.filter(subject__name__iexact=data["subject"].strip())
+        if q_type:
+            qs = qs.filter(question_type=q_type)
+        if data.get("topic"):
+            qs = qs.filter(
+                Q(chapter__title__icontains=data["topic"])
+                | Q(text__icontains=data["topic"][:80])
+            )
+        _db_fill(qs, needed - len(questions))
 
     serializer = QuestionSerializer(questions, many=True)
     return Response(serializer.data)
@@ -126,7 +179,11 @@ def submit_attempt(request):
             time_taken = answer_data.get("time_taken_seconds", 0)
             total_time += time_taken
 
-            is_correct = user_answer == str(question.correct_answer)
+            is_correct = _challenge_answer_correct(
+                question.correct_answer,
+                user_answer,
+                question.options,
+            )
 
             if not user_answer:
                 skipped += 1
@@ -213,15 +270,84 @@ def _is_usable_mcq(question) -> bool:
     )
 
 
+def _question_identity(question) -> int | str:
+    pk = getattr(question, "pk", None)
+    return pk if pk is not None else id(question)
+
+
+def _append_usable_mcqs(questions: list, rows, limit: int, seen: set) -> None:
+    for row in rows:
+        key = _question_identity(row)
+        if key in seen:
+            continue
+        if not _is_usable_mcq(row):
+            continue
+        questions.append(row)
+        seen.add(key)
+        if len(questions) >= limit:
+            return
+
+
+def _daily_bank_queries(grade: int, board: str, subject: str, difficulty: str):
+    from curriculum.subject_options import resolve_board_name
+
+    board_code = resolve_board_name(board)
+    scoped = Question.objects.filter(
+        question_type="mcq",
+        subject__class_board__class_level__number=grade,
+        subject__class_board__board__name__iexact=board_code,
+    )
+    by_subject = scoped.filter(subject__name__iexact=subject)
+    by_subject_loose = scoped.filter(
+        Q(subject__name__icontains=subject) | Q(chapter__title__icontains=subject[:40])
+    )
+    return (
+        by_subject.filter(difficulty=difficulty),
+        by_subject,
+        by_subject_loose.filter(difficulty=difficulty),
+        by_subject_loose,
+        scoped.filter(difficulty=difficulty),
+        Question.objects.filter(question_type="mcq"),
+    )
+
+
+def _daily_session_cache_key(user_id: int, day) -> str:
+    return f"daily_challenge_session:{user_id}:{day.isoformat()}"
+
+
+def _challenge_answer_correct(correct_answer, user_answer: str, options: list | None = None) -> bool:
+    from ai_tutor.llama_client import resolve_mcq_correct_answer
+
+    picked = str(user_answer or "").strip()
+    if not picked:
+        return False
+    options = options or []
+    if options:
+        resolved = resolve_mcq_correct_answer(options, correct_answer)
+        if picked == str(resolved):
+            return True
+        picked_low = picked.lower()
+        for index, option in enumerate(options):
+            if picked_low == str(option).strip().lower():
+                try:
+                    correct_index = int(str(resolved))
+                    return index == correct_index
+                except (TypeError, ValueError):
+                    return str(option).strip().lower() == str(resolved).strip().lower()
+        return picked_low == str(resolved).strip().lower()
+    return picked.lower() == str(correct_answer).strip().lower()
+
+
 def _serialize_challenge_question(question, question_id: int, difficulty: str) -> dict:
     options = question.options or []
     correct_answer = question.correct_answer
     if question.question_type == "mcq" and options:
-        from ai_tutor.gemini_client import resolve_mcq_correct_answer
+        from ai_tutor.llama_client import resolve_mcq_correct_answer
 
         correct_answer = resolve_mcq_correct_answer(options, correct_answer)
+    public_id = question.pk if getattr(question, "pk", None) else 900_000 + question_id
     return {
-        "id": question_id,
+        "id": public_id,
         "question_type": question.question_type,
         "difficulty": getattr(question, "difficulty", difficulty) or difficulty,
         "text": _clean_challenge_question_text(question.text),
@@ -235,11 +361,12 @@ def _serialize_challenge_question(question, question_id: int, difficulty: str) -
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def generate_daily_challenge(request):
-    """Build a personalised daily challenge with Gemini-generated questions."""
+    """Build a personalised daily challenge (question bank first, optional Llama)."""
     serializer = DailyChallengeGenerateSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     subject = serializer.validated_data["subject"].strip()
     difficulty = serializer.validated_data["difficulty"]
+    use_ai = bool(serializer.validated_data.get("use_ai"))
 
     grade = 10
     board = "CBSE"
@@ -252,54 +379,57 @@ def generate_daily_challenge(request):
         if profile.board:
             board = profile.board.name
 
-    questions = []
-    try:
-        from ai_tutor.gemini_client import generate_quiz_questions
+    target = 5
+    questions: list = []
+    seen: set = set()
 
-        questions = generate_quiz_questions(
-            grade=grade,
-            board=board,
-            topic=subject,
-            question_type="mcq",
-            num_questions=5,
-            difficulty=difficulty,
+    bank_layers = _daily_bank_queries(grade, board, subject, difficulty)
+    for layer in bank_layers:
+        if len(questions) >= target:
+            break
+        _append_usable_mcqs(
+            questions,
+            layer.order_by("?")[: target * 6],
+            target,
+            seen,
         )
-    except Exception:
-        questions = []
 
-    questions = [q for q in questions if _is_usable_mcq(q)]
+    if len(questions) < target:
+        for row in build_fallback_daily_mcqs(
+            subject,
+            difficulty,
+            grade,
+            board,
+            target - len(questions),
+        ):
+            questions.append(row)
+            seen.add(_question_identity(row))
 
-    if len(questions) < 5:
-        remaining = 5 - len(questions)
-        qs = (
-            Question.objects.filter(difficulty=difficulty, question_type="mcq")
-            .filter(Q(subject__name__icontains=subject) | Q(text__icontains=subject))
-            .order_by("?")[: max(remaining * 3, remaining)]
-        )
-        for row in qs:
-            if _is_usable_mcq(row):
-                questions.append(row)
-            if len(questions) >= 5:
-                break
+    ai_needed = target - len(questions)
+    if use_ai and ai_needed > 0:
+        try:
+            from ai_tutor.llama_client import generate_quiz_questions
 
-    if len(questions) < 5:
-        qs = Question.objects.filter(question_type="mcq").order_by("?")[
-            : max((5 - len(questions)) * 6, 1)
-        ]
-        for row in qs:
-            if _is_usable_mcq(row) and row not in questions:
-                questions.append(row)
-            if len(questions) >= 5:
-                break
+            generated = generate_quiz_questions(
+                grade=grade,
+                board=board,
+                topic=subject,
+                question_type="mcq",
+                num_questions=min(ai_needed, 3),
+                difficulty=difficulty,
+            )
+            _append_usable_mcqs(questions, generated, target, seen)
+        except Exception:
+            pass
 
-    if len(questions) < 5:
+    if len(questions) < target:
         questions.extend(
             build_fallback_daily_mcqs(
                 subject,
                 difficulty,
                 grade,
                 board,
-                5 - len(questions),
+                target - len(questions),
             )
         )
 
@@ -330,7 +460,128 @@ def generate_daily_challenge(request):
             for index, q in enumerate(questions)
         ],
     }
+    if hasattr(request, "user") and request.user.is_authenticated:
+        cache.set(
+            _daily_session_cache_key(request.user.id, today),
+            {
+                "subject": subject,
+                "difficulty": difficulty,
+                "xp_bonus": payload["xp_bonus"],
+                "questions": payload["questions"],
+            },
+            timeout=60 * 60 * 24,
+        )
     return Response(payload)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def complete_daily_challenge(request):
+    """Score a finished daily challenge, award XP, and update streak / dashboard rollups."""
+    serializer = DailyChallengeCompleteSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    today = timezone.localdate()
+
+    if QuizAttempt.objects.filter(
+        user=request.user,
+        quiz_type="daily_challenge",
+        completed_at__date=today,
+    ).exists():
+        profile = request.user.profile
+        return Response(
+            {
+                "already_completed": True,
+                "message": "You already completed today's daily challenge.",
+                "stats": {
+                    "xp_points": profile.xp_points,
+                    "daily_streak": profile.daily_streak,
+                    "longest_streak": profile.longest_streak,
+                    "coins": profile.coins,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    session = cache.get(_daily_session_cache_key(request.user.id, today))
+    if not session or not session.get("questions"):
+        return Response(
+            {"error": "Challenge session expired. Start a new daily challenge."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    answers_by_id = {
+        row["question_id"]: row["user_answer"]
+        for row in data["answers"]
+    }
+    session_questions = session["questions"]
+    correct = 0
+    wrong = 0
+    skipped = 0
+    question_xp = 0
+
+    for item in session_questions:
+        qid = item["id"]
+        user_answer = answers_by_id.get(qid, "")
+        if not str(user_answer).strip():
+            skipped += 1
+            continue
+        if _challenge_answer_correct(item.get("correct_answer"), user_answer, item.get("options")):
+            correct += 1
+            question_xp += int(item.get("xp_reward") or _question_xp(item.get("difficulty") or session["difficulty"]))
+        else:
+            wrong += 1
+
+    bonus = int(session.get("xp_bonus") or 200) if correct >= 3 else 50
+    total_xp = question_xp + bonus
+    subject = session.get("subject") or "Daily Challenge"
+    title = f"Daily Spark Challenge: {subject}"
+
+    from rewards.xp_utils import award_xp
+
+    award_xp(request.user, total_xp, "daily_challenge", title)
+
+    profile = request.user.profile
+    profile.total_questions_solved += len(session_questions)
+    profile.save(update_fields=["total_questions_solved"])
+
+    total_questions = len(session_questions)
+    score_pct = round((correct / total_questions) * 100, 1) if total_questions else 0.0
+    QuizAttempt.objects.create(
+        user=request.user,
+        title=title,
+        quiz_type="daily_challenge",
+        total_questions=total_questions,
+        correct_answers=correct,
+        wrong_answers=wrong,
+        skipped=skipped,
+        score_percentage=score_pct,
+        xp_earned=total_xp,
+        time_taken_seconds=int(data.get("time_taken_seconds") or 0),
+        is_completed=True,
+        completed_at=timezone.now(),
+    )
+
+    cache.delete(_daily_session_cache_key(request.user.id, today))
+    profile.refresh_from_db()
+
+    return Response(
+        {
+            "already_completed": False,
+            "correct": correct,
+            "total": total_questions,
+            "xp_earned": total_xp,
+            "xp_from_questions": question_xp,
+            "xp_bonus": bonus,
+            "stats": {
+                "xp_points": profile.xp_points,
+                "daily_streak": profile.daily_streak,
+                "longest_streak": profile.longest_streak,
+                "coins": profile.coins,
+                "total_questions_solved": profile.total_questions_solved,
+            },
+        }
+    )
 
 
 @api_view(["GET"])
@@ -342,12 +593,12 @@ def important_questions(request):
 
     if chapter_id:
         try:
-            from content.chapter_seed import chapter_needs_seed, seed_chapter_content
+            from content.chapter_seed import chapter_needs_seed, seed_chapter_content_fast
             from curriculum.models import Chapter
 
             chapter = Chapter.objects.filter(pk=int(chapter_id), is_active=True).first()
             if chapter and chapter_needs_seed(chapter):
-                seed_chapter_content(chapter, use_internet=True)
+                seed_chapter_content_fast(chapter)
         except (ValueError, TypeError):
             pass
 

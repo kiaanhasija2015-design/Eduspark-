@@ -258,7 +258,7 @@ class RegisterSerializer(serializers.Serializer):
         )
         if not allowed:
             raise serializers.ValidationError(
-                {"study_subjects": "No subjects found for this class and board. Run seed_curriculum first."}
+                {"study_subjects": "No subjects found for this class and board. Run seed_curriculum (Ollama + Llama) first."}
             )
         invalid = [s for s in study_subjects if s not in allowed]
         if invalid:

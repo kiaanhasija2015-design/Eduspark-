@@ -218,7 +218,10 @@ def build_dashboard_payload(user):
             "xp_points": profile.xp_points,
             "coins": profile.coins,
             "daily_streak": profile.daily_streak,
+            "longest_streak": profile.longest_streak,
             "total_study_time_minutes": profile.total_study_time_minutes,
+            "total_questions_solved": profile.total_questions_solved,
+            "total_chapters_completed": profile.total_chapters_completed,
         },
         "daily_goal": {
             "goal_xp": goal,

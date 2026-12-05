@@ -192,40 +192,11 @@ class Command(BaseCommand):
 
         self.stdout.write(f"[OK] Created {len(created_chapters)} showcase Science chapters")
 
-        # 8. Add Content Blocks, Resources, and Notes for Light – Reflection and Refraction
+        # 8. Chapter study content for showcase Science unit (local Llama → DB)
         light_chap = created_chapters[0]  # Light
+        from content.chapter_seed import seed_chapter_content
 
-        content_blocks = [
-            ("explanation", "Reflection of Light & Spherical Mirrors", "When light rays fall on a polished reflective surface, they bounce back into the same medium. A spherical mirror is a reflective surface that forms part of an imaginary hollow sphere of glass.\n\n- **Concave Mirror**: Curves inward. Converges parallel rays to a real focus.\n- **Convex Mirror**: Curves outward. Diverges parallel rays; virtual focus.", 1),
-            ("formula", "Mirror Formula and Magnification", "The relation connecting object distance ($u$), image distance ($v$), and focal length ($f$):\n\n$$\\frac{1}{f} = \\frac{1}{v} + \\frac{1}{u}$$\n\nMagnification produced by a spherical mirror:\n\n$$m = \\frac{h'}{h} = -\\frac{v}{u}$$\n\n*Sign convention reminder*: Distances measured in the direction of incident light are positive; opposite are negative.", 2),
-            ("definition", "Refractive Index ($n$)", "Refractive index of a medium is defined as the ratio of the speed of light in vacuum ($c$) to the speed of light in the medium ($v$):\n\n$$n = \\frac{c}{v}$$\n\nSnell's Law of Refraction: $\\frac{\\sin i}{\\sin r} = \\text{constant} = \\frac{n_2}{n_1}$", 3),
-            ("diagram", "Ray Diagram for Concave Mirror (Object between C and F)", "When the object is placed between Center of Curvature (C) and Focus (F), the real, inverted, and magnified image is formed beyond C.\n\nRay 1: Parallel to principal axis passes through F after reflection.\nRay 2: Passing through F reflects parallel to principal axis.", 4),
-            ("example", "Real-Life Application: Rear-View Mirrors", "Convex mirrors are universally used as rear-view mirrors in automobiles because:\n1. They always produce an erect (though diminished) image.\n2. They possess a much wider field of view compared to plane mirrors as they curve outwards.", 5),
-            ("summary", "Quick Chapter Recap", "• Focal length $f = R/2$ for spherical mirrors.\n• Concave mirrors form both real and virtual images depending on object position.\n• Convex lens is converging; concave lens is diverging.\n• Lens formula: $\\frac{1}{f} = \\frac{1}{v} - \\frac{1}{u}$.\n• Power of lens $P = \\frac{1}{f\\text{ (in meters)}}$ measured in Dioptres ($D$).", 6),
-        ]
-
-        for c_type, c_title, c_body, c_order in content_blocks:
-            ContentBlock.objects.update_or_create(
-                chapter=light_chap,
-                title=c_title,
-                defaults={"content_type": c_type, "body": c_body, "order": c_order},
-            )
-
-        # Resources for Light
-        resources_data = [
-            ("pdf", "NCERT Chapter 10 Light Complete PDF Notes", "Handcrafted chapter notes with solved NCERT examples and formulas.", "https://ncert.nic.in/textbook/pdf/jesc110.pdf", "📄", 1),
-            ("animation", "Interactive 3D Optics & Ray Diagram Simulator", "Simulate ray trajectories across concave/convex mirrors and thin lenses.", "https://phet.colorado.edu/en/simulations/geometric-optics", "✨", 2),
-            ("worksheet", "Class 10 Optics Practice Worksheet (30 Questions)", "High-yield numericals on mirror and lens formula with detailed hints.", "https://example.com/worksheets/light-class10.pdf", "📝", 3),
-            ("book", "NCERT Class 10 Science Official Textbook", "Official digital edition with highlighted definitions and board exam callouts.", "https://ncert.nic.in/textbook.php?jesc1=10-16", "📚", 4),
-            ("website", "Khan Academy: Physics - Geometric Optics", "In-depth interactive video modules explaining Snell's Law and total internal reflection.", "https://www.khanacademy.org/science/in-in-class10th-physics", "🌐", 5),
-        ]
-
-        for r_type, r_title, r_desc, r_url, r_icon, r_order in resources_data:
-            Resource.objects.update_or_create(
-                chapter=light_chap,
-                title=r_title,
-                defaults={"resource_type": r_type, "description": r_desc, "url": r_url, "icon": r_icon, "order": r_order},
-            )
+        seed_chapter_content(light_chap, force=True)
 
         # Saved notes for demo user
         SavedNote.objects.get_or_create(
@@ -244,7 +215,7 @@ class Command(BaseCommand):
             defaults={"is_completed": True, "progress_percentage": 100, "time_spent_minutes": 85},
         )
 
-        self.stdout.write("[OK] Seeded ContentBlocks, Resources, and Notes for Light")
+        self.stdout.write("[OK] Generated ContentBlocks & resources for Light via Llama")
 
         # 9. Create Questions for Light & Chemical Reactions
         chem_chap = created_chapters[3]  # Chemical Reactions

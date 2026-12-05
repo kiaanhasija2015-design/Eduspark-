@@ -188,17 +188,12 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "true").lower() in ("true", "1", "yes")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "EduSpark <noreply@eduspark.local>")
 
-# Gemini AI
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-GEMINI_MODEL_FALLBACKS = [
-    model.strip()
-    for model in os.getenv(
-        "GEMINI_MODEL_FALLBACKS",
-        "gemini-3.8-flash,gemini-flash-latest,gemini-2.0-flash",
-    ).split(",")
-    if model.strip()
-]
+# Local Llama via Ollama (chat, quizzes, MCQs, revision notes)
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
+OLLAMA_TIMEOUT_SEC = int(os.getenv("OLLAMA_TIMEOUT_SEC", "180"))
+OLLAMA_QUIZ_TIMEOUT_SEC = int(os.getenv("OLLAMA_QUIZ_TIMEOUT_SEC", "28"))
+OLLAMA_CHAT_TIMEOUT_SEC = int(os.getenv("OLLAMA_CHAT_TIMEOUT_SEC", "32"))
 
 # Redis Cache (optional)
 REDIS_URL = os.getenv("REDIS_URL", "")

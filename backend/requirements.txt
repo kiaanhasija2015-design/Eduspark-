@@ -14,9 +14,6 @@ google-auth-oauthlib>=1.2,<2.0
 psycopg2-binary>=2.9,<3.0
 dj-database-url>=2.2,<3.0
 
-# AI
-google-genai>=1.0,<2.0
-
 # Utilities
 python-dotenv>=1.0,<2.0
 django-extensions>=3.2,<4.0

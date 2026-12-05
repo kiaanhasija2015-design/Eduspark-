@@ -152,7 +152,7 @@ class UserSubjectProgress(models.Model):
 
 
 class UserChapterSectionProgress(models.Model):
-    """Mark-as-done per chapter tab: Information, Sources, Questionnaire, Important."""
+    """Mark-as-done per chapter tab. Progress uses Information and AI Questionnaire."""
 
     SECTION_CHOICES = [
         ("information", "Information"),
@@ -161,7 +161,7 @@ class UserChapterSectionProgress(models.Model):
         ("important", "Important Questions"),
     ]
 
-    TRACKED_FOR_CHAPTER_PERCENT = ("information", "sources", "important")
+    TRACKED_FOR_CHAPTER_PERCENT = ("information", "questionnaire")
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

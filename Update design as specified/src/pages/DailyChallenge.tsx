@@ -13,6 +13,7 @@ import {
 interface Props {
   navigate: (p: Page) => void
   profile: AuthProfile | null
+  onProfileStatsUpdate?: (stats: Partial<AuthProfile>) => void
 }
 
 const TIME_LIMIT_SECONDS = 900
@@ -67,7 +68,7 @@ function scoreAnswers(questions: Question[], answers: Record<number, string>) {
   return { correct, xp }
 }
 
-export default function DailyChallenge({ navigate, profile }: Props) {
+export default function DailyChallenge({ navigate, profile, onProfileStatsUpdate }: Props) {
   const [challenge, setChallenge] = useState<IDailyChallenge | null>(null)
   const [subjectOptions, setSubjectOptions] = useState<string[]>([])
   const [subjectsLoading, setSubjectsLoading] = useState(true)
@@ -82,6 +83,9 @@ export default function DailyChallenge({ navigate, profile }: Props) {
   const [finished, setFinished] = useState(false)
   const [score, setScore] = useState(0)
   const [totalXP, setTotalXP] = useState(0)
+  const [streakNote, setStreakNote] = useState('')
+  const [claimingRewards, setClaimingRewards] = useState(false)
+  const startedAtRef = useRef<number | null>(null)
 
   const answersRef = useRef(selectedAnswers)
   const challengeRef = useRef(challenge)
@@ -133,13 +137,53 @@ export default function DailyChallenge({ navigate, profile }: Props) {
     return () => { cancelled = true }
   }, [profile])
 
-  const finishChallenge = useCallback((answers: Record<number, string>, activeChallenge: IDailyChallenge) => {
+  const finishChallenge = useCallback(async (
+    answers: Record<number, string>,
+    activeChallenge: IDailyChallenge,
+  ) => {
     const { correct, xp } = scoreAnswers(activeChallenge.questions, answers)
     const bonus = correct >= 3 ? activeChallenge.xp_bonus : 50
     setScore(correct)
     setTotalXP(xp + bonus)
     setFinished(true)
-  }, [])
+    setClaimingRewards(true)
+    setStreakNote('')
+
+    const elapsed = startedAtRef.current
+      ? Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000))
+      : TIME_LIMIT_SECONDS - timer
+
+    try {
+      const result = await quizService.completeDailyChallenge({
+        answers: activeChallenge.questions.map((q) => ({
+          question_id: q.id,
+          user_answer: answers[q.id] || '',
+        })),
+        time_taken_seconds: elapsed,
+      })
+      if (result.stats) {
+        onProfileStatsUpdate?.({
+          xp_points: result.stats.xp_points,
+          daily_streak: result.stats.daily_streak,
+          longest_streak: result.stats.longest_streak,
+          coins: result.stats.coins,
+          total_questions_solved: result.stats.total_questions_solved,
+        })
+      }
+      if (typeof result.xp_earned === 'number') {
+        setTotalXP(result.xp_earned)
+      }
+      if (result.already_completed) {
+        setStreakNote(result.message || 'Rewards were already counted for today.')
+      } else {
+        setStreakNote(`Streak: ${result.stats?.daily_streak ?? profile?.daily_streak ?? 0} days 🔥`)
+      }
+    } catch {
+      setStreakNote('Could not sync XP to your profile. Try again from the dashboard.')
+    } finally {
+      setClaimingRewards(false)
+    }
+  }, [onProfileStatsUpdate, profile?.daily_streak, timer])
 
   useEffect(() => {
     if (!started || finished) return
@@ -171,6 +215,7 @@ export default function DailyChallenge({ navigate, profile }: Props) {
       const data = await quizService.generateDailyChallenge({
         subject: trimmedSubject,
         difficulty,
+        use_ai: false,
       })
       if (!data.questions?.length) {
         throw new Error('No questions were returned. Try another subject.')
@@ -182,6 +227,7 @@ export default function DailyChallenge({ navigate, profile }: Props) {
       })
       setTimer(data.time_limit_seconds || TIME_LIMIT_SECONDS)
       setStarted(true)
+      startedAtRef.current = Date.now()
       setCurrentIndex(0)
       setSelectedAnswers({})
       setFinished(false)
@@ -252,7 +298,7 @@ export default function DailyChallenge({ navigate, profile }: Props) {
             Build your daily challenge
           </h1>
           <p style={{ color: 'var(--muted-foreground)', fontSize: 16, maxWidth: 560, margin: '0 auto 28px', lineHeight: 1.6 }}>
-            Pick a subject and examination level. We&apos;ll create 5 fresh questions for you using Gemini AI.
+            Pick a subject and examination level. We&apos;ll create 5 fresh questions for you with the local AI model.
           </p>
 
           <div style={{ maxWidth: 520, margin: '0 auto 28px', textAlign: 'left' }}>
@@ -357,7 +403,7 @@ export default function DailyChallenge({ navigate, profile }: Props) {
             disabled={loading || subjectsLoading || !subject}
             style={{ fontSize: 16, padding: '14px 44px', borderRadius: 14, opacity: loading ? 0.7 : 1 }}
           >
-            {loading ? 'Generating questions…' : `Start ${difficultyLabel} Challenge →`}
+            {loading ? 'Preparing challenge…' : `Start ${difficultyLabel} Challenge →`}
           </button>
         </div>
       ) : finished && challenge ? (
@@ -378,7 +424,9 @@ export default function DailyChallenge({ navigate, profile }: Props) {
               <span style={{ fontSize: 24 }}>⚡</span>
               <div style={{ textAlign: 'left' }}>
                 <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--primary)' }}>+{totalXP} XP Earned</div>
-                <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>Daily streak updated</div>
+                <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                  {claimingRewards ? 'Saving to your profile…' : streakNote || 'Daily streak updated'}
+                </div>
               </div>
             </div>
 

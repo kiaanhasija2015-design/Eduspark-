@@ -11,6 +11,7 @@ interface Props {
   navigate: (p: Page) => void
   user: AuthUser
   profile: AuthProfile | null
+  profileVersion?: string
 }
 
 const SUBJECT_COLORS = ['var(--primary)', '#7C3AED', '#2563EB', '#DC2626', '#F59E0B', '#06B6D4']
@@ -58,13 +59,14 @@ function formatChallengeTime(seconds: number) {
   return `${minutes} minute${minutes === 1 ? '' : 's'}`
 }
 
-export default function Dashboard({ navigate, user, profile }: Props) {
+export default function Dashboard({ navigate, user, profile, profileVersion }: Props) {
   const [data, setData] = useState<DashboardPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState<'week' | 'month'>('week')
 
   useEffect(() => {
+    setLoading(true)
     rewardsService
       .getDashboard()
       .then((payload) => {
@@ -73,7 +75,7 @@ export default function Dashboard({ navigate, user, profile }: Props) {
       })
       .catch((err: Error) => setError(err.message || 'Could not load your dashboard.'))
       .finally(() => setLoading(false))
-  }, [])
+  }, [profileVersion])
 
   const performance = useMemo(() => {
     if (!data) return []

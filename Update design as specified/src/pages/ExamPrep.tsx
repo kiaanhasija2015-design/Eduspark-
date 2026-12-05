@@ -1,103 +1,20 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import type { Page } from '../App'
-import { examService, MockTest, SamplePaper } from '../api/services'
+import {
+  examService,
+  MockTest,
+  SamplePaper,
+  ExamPerformanceSummary,
+  ExamSetup,
+  type AuthSession,
+} from '../api/services'
 
 interface Props {
   navigate: (p: Page) => void
   selectedClass?: number
   selectedBoard?: string
+  profile?: AuthSession['profile']
 }
-
-const mockTestsData: MockTest[] = [
-  {
-    id: 1,
-    title: 'Class 10 CBSE Science Board Mock Test 2025',
-    description: 'Full syllabus mock examination strictly following the latest CBSE pattern.',
-    class_level_name: 'Class 10',
-    board_name: 'CBSE',
-    subject_name: 'Science',
-    duration_minutes: 60,
-    total_marks: 50,
-    passing_marks: 17,
-    question_count: 8,
-    instructions: '1. All questions are compulsory.\n2. Time limit is 60 minutes.\n3. Do not refresh during the exam.',
-    questions: [
-      {
-        id: 1,
-        question_type: 'mcq',
-        difficulty: 'medium',
-        text: 'A concave mirror produces three times magnified real image of an object placed at 10 cm in front of it. Where is the image located?',
-        options: ['-30 cm', '+30 cm', '-20 cm', '+20 cm'],
-        correct_answer: '-30 cm',
-        explanation: 'm = -v/u => -3 = -v/(-10) => v = -30 cm.',
-        xp_reward: 20,
-      },
-      {
-        id: 2,
-        question_type: 'assertion_reason',
-        difficulty: 'hard',
-        text: 'Assertion (A): The center of curvature of a concave mirror lies in front of it.\nReason (R): The reflecting surface of a concave mirror is curved inwards.',
-        options: [
-          'Both A and R are true and R is the correct explanation of A',
-          'Both A and R are true but R is not the correct explanation of A',
-          'A is true but R is false',
-          'A is false but R is true',
-        ],
-        correct_answer: 'Both A and R are true and R is the correct explanation of A',
-        explanation: 'Because a concave mirror curves inward, its center of curvature is positioned in front of the reflective surface.',
-        xp_reward: 25,
-      },
-      {
-        id: 3,
-        question_type: 'mcq',
-        difficulty: 'easy',
-        text: 'Which of the following is a thermal decomposition reaction?',
-        options: ['2H2 + O2 -> 2H2O', 'CaCO3 -> CaO + CO2', 'Zn + H2SO4 -> ZnSO4 + H2', 'NaOH + HCl -> NaCl + H2O'],
-        correct_answer: 'CaCO3 -> CaO + CO2',
-        explanation: 'Heating limestone yields calcium oxide and CO2 gas.',
-        xp_reward: 15,
-      },
-      {
-        id: 4,
-        question_type: 'mcq',
-        difficulty: 'medium',
-        text: 'When iron nails are immersed in copper sulphate solution, the blue color changes to:',
-        options: ['Colorless', 'Light Green', 'Brown', 'Yellow'],
-        correct_answer: 'Light Green',
-        explanation: 'Iron displaces copper forming ferrous sulphate (FeSO4, light green).',
-        xp_reward: 20,
-      },
-    ],
-  },
-  {
-    id: 2,
-    title: 'Class 10 CBSE Mathematics Standard Mock Test',
-    description: 'Covers Real Numbers, Polynomials, Linear Equations, Triangles, and Trigonometry.',
-    class_level_name: 'Class 10',
-    board_name: 'CBSE',
-    subject_name: 'Mathematics',
-    duration_minutes: 90,
-    total_marks: 80,
-    passing_marks: 27,
-    question_count: 20,
-    instructions: '1. Standard blueprint question paper.\n2. Keep scrap paper handy.',
-    questions: [],
-  },
-  {
-    id: 3,
-    title: 'Class 9 CBSE Science Term 1 Comprehensive Test',
-    description: 'Motion, Force, Gravitation, Matter, and Fundamental Unit of Life.',
-    class_level_name: 'Class 9',
-    board_name: 'CBSE',
-    subject_name: 'Science',
-    duration_minutes: 60,
-    total_marks: 50,
-    passing_marks: 17,
-    question_count: 15,
-    instructions: '1. Attempt all sections.\n2. Negative marking does not apply.',
-    questions: [],
-  },
-]
 
 const samplePapersData: SamplePaper[] = [
   {
@@ -153,9 +70,9 @@ const samplePapersData: SamplePaper[] = [
   },
 ]
 
-export default function ExamPrep({ navigate }: Props) {
+export default function ExamPrep({ navigate, selectedClass = 10, selectedBoard = 'CBSE', profile }: Props) {
   const [activeTab, setActiveTab] = useState<'mock' | 'papers' | 'performance'>('mock')
-  const [mockTests, setMockTests] = useState<MockTest[]>(mockTestsData)
+  const [mockTests, setMockTests] = useState<MockTest[]>([])
   const [samplePapers, setSamplePapers] = useState<SamplePaper[]>(samplePapersData)
   const [activeTest, setActiveTest] = useState<MockTest | null>(null)
   const [examStarted, setExamStarted] = useState(false)
@@ -164,22 +81,119 @@ export default function ExamPrep({ navigate }: Props) {
   const [examSubmitted, setExamSubmitted] = useState(false)
   const [examResult, setExamResult] = useState<any>(null)
   const [timeRemaining, setTimeRemaining] = useState(3600)
+  const [performance, setPerformance] = useState<ExamPerformanceSummary | null>(null)
+  const [performanceLoading, setPerformanceLoading] = useState(false)
+  const [examSetup, setExamSetup] = useState<ExamSetup | null>(null)
+  const [selectedSubjectId, setSelectedSubjectId] = useState<number | null>(null)
+  const [personalizedMock, setPersonalizedMock] = useState<MockTest | null>(null)
+  const [referencePapers, setReferencePapers] = useState<SamplePaper[]>([])
+  const [generatingMock, setGeneratingMock] = useState(false)
+  const [generateError, setGenerateError] = useState<string | null>(null)
+
+  const loadPerformance = useCallback(() => {
+    setPerformanceLoading(true)
+    examService
+      .getPerformance()
+      .then(setPerformance)
+      .catch(() => setPerformance(null))
+      .finally(() => setPerformanceLoading(false))
+  }, [])
+
+  const boardParam = selectedBoard === 'State Board' ? 'STATE' : selectedBoard
+
+  const loadExamSetup = useCallback(() => {
+    examService
+      .getSetup({
+        class_level: profile?.class_number ?? selectedClass,
+        board: profile?.board_code ?? boardParam,
+        stream: profile?.stream,
+      })
+      .then((data) => {
+        setExamSetup(data)
+        const preferred =
+          profile?.favourite_subject ||
+          profile?.study_subjects?.find(Boolean) ||
+          ''
+        const match =
+          data.subjects.find((s) => s.name === preferred) ||
+          data.subjects.find((s) => s.can_generate) ||
+          data.subjects[0]
+        if (match) setSelectedSubjectId((prev) => prev ?? match.id)
+      })
+      .catch(() => setExamSetup(null))
+  }, [boardParam, profile?.board_code, profile?.class_number, profile?.favourite_subject, profile?.stream, profile?.study_subjects, selectedClass])
+
+  const loadMockTestsForSubject = useCallback((subjectId: number | null) => {
+    const params: { class_level?: number; subject?: number } = {
+      class_level: profile?.class_number ?? selectedClass,
+    }
+    if (subjectId) params.subject = subjectId
+    examService
+      .getMockTests(params)
+      .then((data) => {
+        if (Array.isArray(data)) setMockTests(data)
+      })
+      .catch(() => setMockTests([]))
+  }, [profile?.class_number, selectedClass])
 
   useEffect(() => {
-    examService
-      .getMockTests()
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) setMockTests(data)
-      })
-      .catch(() => {})
+    loadExamSetup()
 
     examService
-      .getSamplePapers()
+      .getSamplePapers({
+        class_level: profile?.class_number ?? selectedClass,
+      })
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) setSamplePapers(data)
       })
       .catch(() => {})
-  }, [])
+  }, [loadExamSetup, profile?.class_number, selectedClass])
+
+  useEffect(() => {
+    if (selectedSubjectId) loadMockTestsForSubject(selectedSubjectId)
+    else loadMockTestsForSubject(null)
+  }, [selectedSubjectId, loadMockTestsForSubject])
+
+  const selectedSubjectMeta = useMemo(
+    () => examSetup?.subjects.find((s) => s.id === selectedSubjectId) ?? null,
+    [examSetup, selectedSubjectId],
+  )
+
+  const testsToShow = useMemo(() => {
+    if (personalizedMock) return [personalizedMock]
+    if (!selectedSubjectId) return []
+    return mockTests.filter((t) => t.subject === selectedSubjectId)
+  }, [mockTests, personalizedMock, selectedSubjectId])
+
+  const samplePapersForSubject = useMemo(() => {
+    if (!selectedSubjectMeta) return samplePapers
+    return samplePapers.filter((p) => p.subject_name === selectedSubjectMeta.name)
+  }, [samplePapers, selectedSubjectMeta])
+
+  const handleGenerateMock = async () => {
+    if (!selectedSubjectId) return
+    setGenerateError(null)
+    setGeneratingMock(true)
+    setPersonalizedMock(null)
+    try {
+      const res = await examService.generateMockTest(selectedSubjectId)
+      setPersonalizedMock(res.mock_test)
+      setReferencePapers(res.sample_papers || [])
+      setMockTests((prev) => {
+        const rest = prev.filter((t) => t.id !== res.mock_test.id)
+        return [res.mock_test, ...rest]
+      })
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Could not build mock exam.'
+      setGenerateError(message)
+    } finally {
+      setGeneratingMock(false)
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'performance') loadPerformance()
+  }, [activeTab, loadPerformance])
 
   useEffect(() => {
     if (!examStarted || examSubmitted) return
@@ -199,13 +213,14 @@ export default function ExamPrep({ navigate }: Props) {
   const handleStartExam = async (test: MockTest) => {
     try {
       const detail = await examService.getMockTestDetail(test.id)
-      if (detail && detail.questions && detail.questions.length > 0) {
-        setActiveTest(detail)
-      } else {
-        setActiveTest(test)
+      if (!detail?.questions?.length) {
+        window.alert('This mock has no questions yet. Generate a new exam from sample papers.')
+        return
       }
+      setActiveTest(detail)
     } catch {
-      setActiveTest(test)
+      window.alert('Could not load this mock test. Try generating it again.')
+      return
     }
     setTimeRemaining((test.duration_minutes || 60) * 60)
     setCurrentQIndex(0)
@@ -220,46 +235,63 @@ export default function ExamPrep({ navigate }: Props) {
   }
 
   const handleFinishExam = async () => {
-    if (!activeTest) return
+    if (!activeTest || examSubmitted) return
     setExamSubmitted(true)
 
     const questions = activeTest.questions || []
-    let correct = 0
-    let totalScore = 0
-    const marksPerQ = questions.length > 0 ? activeTest.total_marks / questions.length : 0
+    const evals = questions.map((q) => ({
+      question: q,
+      userAnswer: selectedAnswers[q.id] || '',
+      isCorrect: false,
+    }))
 
-    const evals = questions.map((q) => {
-      const userAns = selectedAnswers[q.id] || ''
-      const isRight = userAns.trim().toLowerCase() === (q.correct_answer || '').trim().toLowerCase()
-      if (isRight) {
-        correct++
-        totalScore += marksPerQ
-      }
-      return {
-        question: q,
-        userAnswer: userAns,
-        isCorrect: isRight,
-      }
-    })
-
-    const percentage = Math.round((totalScore / activeTest.total_marks) * 100)
-    const passed = totalScore >= activeTest.passing_marks
-
-    const resObj = {
-      score: Math.round(totalScore),
-      percentage,
-      passed,
-      correctCount: correct,
+    setExamResult({
+      pending: true,
+      score: 0,
+      percentage: 0,
+      passed: false,
+      correctCount: 0,
       totalCount: questions.length,
       evaluations: evals,
-    }
+    })
 
-    setExamResult(resObj)
+    const answersPayload = Object.fromEntries(
+      Object.entries(selectedAnswers).map(([k, v]) => [String(k), v ?? ''])
+    )
+    const timeTaken = (activeTest.duration_minutes || 60) * 60 - timeRemaining
 
     try {
-      await examService.submitMockAttempt(activeTest.id, selectedAnswers, (activeTest.duration_minutes * 60) - timeRemaining)
+      const apiRes = await examService.submitMockAttempt(activeTest.id, answersPayload, timeTaken)
+      const attempt = apiRes?.attempt
+      if (attempt) {
+        const evalsFromApi =
+          apiRes.evaluations?.map((ev: { question_text?: string; user_answer: string; is_correct: boolean; correct_answer?: string; explanation?: string }) => ({
+            question: { text: ev.question_text, explanation: ev.explanation },
+            userAnswer: ev.user_answer,
+            isCorrect: ev.is_correct,
+            correctAnswer: ev.correct_answer,
+          })) ?? evals
+        setExamResult({
+          pending: false,
+          score: Math.round(attempt.marks_obtained),
+          percentage: Math.round(attempt.score_percentage),
+          passed: attempt.is_passed,
+          correctCount: attempt.correct_answers,
+          totalCount: attempt.total_questions,
+          evaluations: evalsFromApi,
+        })
+      }
+      loadPerformance()
     } catch {
-      // offline fallback handled
+      setExamResult((prev: typeof examResult) =>
+        prev
+          ? {
+              ...prev,
+              pending: false,
+              submitError: 'Sign in and use a generated mock test to save results.',
+            }
+          : prev,
+      )
     }
   }
 
@@ -332,89 +364,115 @@ export default function ExamPrep({ navigate }: Props) {
         {/* Results Screen */}
         {examSubmitted && examResult ? (
           <div className="section-card" style={{ padding: 36, textAlign: 'center', borderRadius: 24 }}>
-            <div style={{ fontSize: 60, marginBottom: 12 }}>{examResult.passed ? '🎉' : '📚'}</div>
-            <h2 style={{ fontSize: 28, fontWeight: 800, color: 'var(--foreground)', margin: '0 0 8px' }}>
-              {examResult.passed ? 'Exam Passed!' : 'Needs Revision'}
-            </h2>
-            <p style={{ color: 'var(--muted-foreground)', fontSize: 15, marginBottom: 24 }}>
-              You scored {examResult.score} / {activeTest.total_marks} marks ({examResult.percentage}%)
-            </p>
+            {examResult.pending ? (
+              <>
+                <div style={{ fontSize: 48, marginBottom: 12 }}>⏳</div>
+                <h2 style={{ fontSize: 22, fontWeight: 800, color: 'var(--foreground)', margin: '0 0 8px' }}>
+                  Submitting your answers…
+                </h2>
+                <p style={{ color: 'var(--muted-foreground)', fontSize: 15 }}>Grading your mock attempt.</p>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: 60, marginBottom: 12 }}>{examResult.passed ? '🎉' : '📚'}</div>
+                <h2 style={{ fontSize: 28, fontWeight: 800, color: 'var(--foreground)', margin: '0 0 8px' }}>
+                  {examResult.passed ? 'Exam Passed!' : 'Needs Revision'}
+                </h2>
+                <p style={{ color: 'var(--muted-foreground)', fontSize: 15, marginBottom: 24 }}>
+                  You scored {examResult.score} / {activeTest.total_marks} marks ({examResult.percentage}%)
+                </p>
+                {examResult.submitError ? (
+                  <p style={{ color: '#F59E0B', fontSize: 13, marginBottom: 16 }}>{examResult.submitError}</p>
+                ) : null}
 
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 24, marginBottom: 32 }}>
-              <div style={{ padding: '16px 24px', background: 'rgba(34,197,94,0.1)', borderRadius: 14 }}>
-                <div style={{ fontSize: 24, fontWeight: 800, color: '#22C55E' }}>{examResult.correctCount}</div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#16A34A' }}>Correct Answers</div>
-              </div>
-              <div style={{ padding: '16px 24px', background: 'rgba(239,68,68,0.1)', borderRadius: 14 }}>
-                <div style={{ fontSize: 24, fontWeight: 800, color: '#EF4444' }}>
-                  {examResult.totalCount - examResult.correctCount}
+                <div style={{ display: 'flex', justifyContent: 'center', gap: 24, marginBottom: 32 }}>
+                  <div style={{ padding: '16px 24px', background: 'rgba(34,197,94,0.1)', borderRadius: 14 }}>
+                    <div style={{ fontSize: 24, fontWeight: 800, color: '#22C55E' }}>{examResult.correctCount}</div>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: '#16A34A' }}>Correct Answers</div>
+                  </div>
+                  <div style={{ padding: '16px 24px', background: 'rgba(239,68,68,0.1)', borderRadius: 14 }}>
+                    <div style={{ fontSize: 24, fontWeight: 800, color: '#EF4444' }}>
+                      {examResult.totalCount - examResult.correctCount}
+                    </div>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: '#DC2626' }}>Incorrect / Skipped</div>
+                  </div>
+                  <div style={{ padding: '16px 24px', background: 'rgba(79,70,229,0.1)', borderRadius: 14 }}>
+                    <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--primary)' }}>
+                      +{examResult.passed ? 200 : 50} XP
+                    </div>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--primary)' }}>XP Earned</div>
+                  </div>
                 </div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#DC2626' }}>Incorrect / Skipped</div>
-              </div>
-              <div style={{ padding: '16px 24px', background: 'rgba(79,70,229,0.1)', borderRadius: 14 }}>
-                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--primary)' }}>
-                  +{examResult.passed ? 200 : 50} XP
-                </div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--primary)' }}>XP Earned</div>
-              </div>
-            </div>
 
-            <div style={{ textAlign: 'left', marginTop: 32 }}>
-              <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 16 }}>Review Question Solutions</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {examResult.evaluations.map((ev: any, i: number) => (
-                  <div
-                    key={i}
-                    style={{
-                      padding: 20,
-                      borderRadius: 14,
-                      border: `1px solid ${ev.isCorrect ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}`,
-                      background: ev.isCorrect ? 'rgba(34,197,94,0.03)' : 'rgba(239,68,68,0.03)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                      <span style={{ fontWeight: 700, fontSize: 14 }}>Question {i + 1}</span>
-                      <span
+                <div style={{ textAlign: 'left', marginTop: 32 }}>
+                  <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 16 }}>Review Question Solutions</h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    {examResult.evaluations.map((ev: any, i: number) => (
+                      <div
+                        key={i}
                         style={{
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color: ev.isCorrect ? '#22C55E' : '#EF4444',
+                          padding: 20,
+                          borderRadius: 14,
+                          border: `1px solid ${ev.isCorrect ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}`,
+                          background: ev.isCorrect ? 'rgba(34,197,94,0.03)' : 'rgba(239,68,68,0.03)',
                         }}
                       >
-                        {ev.isCorrect ? '✓ Correct (+marks)' : '✗ Incorrect'}
-                      </span>
-                    </div>
-                    <p style={{ fontSize: 14, fontWeight: 600, margin: '0 0 10px' }}>{ev.question.text}</p>
-                    <div style={{ fontSize: 13, marginBottom: 4 }}>
-                      <span style={{ color: 'var(--muted-foreground)' }}>Your Answer: </span>
-                      <span style={{ fontWeight: 600, color: ev.isCorrect ? '#22C55E' : '#EF4444' }}>
-                        {ev.userAnswer || '(Skipped)'}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 13, marginBottom: 8 }}>
-                      <span style={{ color: 'var(--muted-foreground)' }}>Correct Answer: </span>
-                      <span style={{ fontWeight: 600, color: '#22C55E' }}>{ev.question.correct_answer}</span>
-                    </div>
-                    {ev.question.explanation && (
-                      <p style={{ fontSize: 12, color: 'var(--text-secondary)', background: 'var(--card)', padding: '8px 12px', borderRadius: 8, margin: 0 }}>
-                        💡 {ev.question.explanation}
-                      </p>
-                    )}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                          <span style={{ fontWeight: 700, fontSize: 14 }}>Question {i + 1}</span>
+                          <span
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: ev.isCorrect ? '#22C55E' : '#EF4444',
+                            }}
+                          >
+                            {ev.isCorrect ? '✓ Correct (+marks)' : '✗ Incorrect'}
+                          </span>
+                        </div>
+                        <p style={{ fontSize: 14, fontWeight: 600, margin: '0 0 10px' }}>{ev.question.text}</p>
+                        <div style={{ fontSize: 13, marginBottom: 4 }}>
+                          <span style={{ color: 'var(--muted-foreground)' }}>Your Answer: </span>
+                          <span style={{ fontWeight: 600, color: ev.isCorrect ? '#22C55E' : '#EF4444' }}>
+                            {ev.userAnswer || '(Skipped)'}
+                          </span>
+                        </div>
+                        {!ev.isCorrect && ev.correctAnswer ? (
+                          <div style={{ fontSize: 13, marginBottom: 8 }}>
+                            <span style={{ color: 'var(--muted-foreground)' }}>Correct Answer: </span>
+                            <span style={{ fontWeight: 600, color: '#22C55E' }}>{ev.correctAnswer}</span>
+                          </div>
+                        ) : null}
+                        {ev.question.explanation && (
+                          <p
+                            style={{
+                              fontSize: 12,
+                              color: 'var(--text-secondary)',
+                              background: 'var(--card)',
+                              padding: '8px 12px',
+                              borderRadius: 8,
+                              margin: 0,
+                            }}
+                          >
+                            💡 {ev.question.explanation}
+                          </p>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
+                </div>
 
-            <button
-              className="btn-primary"
-              onClick={() => {
-                setExamStarted(false)
-                setActiveTest(null)
-              }}
-              style={{ marginTop: 32, padding: '12px 32px', fontSize: 15 }}
-            >
-              Back to Exam Preparation
-            </button>
+                <button
+                  className="btn-primary"
+                  onClick={() => {
+                    setExamStarted(false)
+                    setActiveTest(null)
+                  }}
+                  style={{ marginTop: 32, padding: '12px 32px', fontSize: 15 }}
+                >
+                  Back to Exam Preparation
+                </button>
+              </>
+            )}
           </div>
         ) : (
           /* Question View */
@@ -637,8 +695,84 @@ export default function ExamPrep({ navigate }: Props) {
       {/* Tab: Mock Tests */}
       {activeTab === 'mock' && (
         <div>
+          <div
+            className="section-card"
+            style={{ padding: 22, marginBottom: 24, borderRadius: 18, border: '1px solid rgba(79,70,229,0.12)' }}
+          >
+            <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 700 }}>Choose your subject</h3>
+            <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--muted-foreground)' }}>
+              We build a timed mock from official sample papers and PYQs for{' '}
+              {examSetup?.class_name ?? `Class ${selectedClass}`} · {examSetup?.board_name ?? selectedBoard}.
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+              {(examSetup?.subjects ?? []).map((subj) => (
+                <button
+                  key={subj.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSubjectId(subj.id)
+                    setPersonalizedMock(null)
+                    setGenerateError(null)
+                  }}
+                  style={{
+                    border: selectedSubjectId === subj.id ? '2px solid var(--primary)' : '1px solid rgba(79,70,229,0.15)',
+                    background: selectedSubjectId === subj.id ? 'rgba(79,70,229,0.1)' : 'var(--card)',
+                    borderRadius: 999,
+                    padding: '8px 14px',
+                    fontWeight: 600,
+                    fontSize: 13,
+                    cursor: 'pointer',
+                    color: 'var(--foreground)',
+                  }}
+                >
+                  {subj.name}
+                  <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--muted-foreground)' }}>
+                    {subj.sample_paper_count} papers · {subj.question_bank_count} Qs
+                  </span>
+                </button>
+              ))}
+            </div>
+            {selectedSubjectMeta ? (
+              <p style={{ fontSize: 12, color: 'var(--muted-foreground)', margin: '0 0 14px' }}>
+                {selectedSubjectMeta.official_sample_count} sample paper(s), {selectedSubjectMeta.pyq_count} PYQ(s)
+                {selectedSubjectMeta.latest_paper_year ? ` · latest ${selectedSubjectMeta.latest_paper_year}` : ''}.
+              </p>
+            ) : null}
+            {generateError ? (
+              <p style={{ color: '#EF4444', fontSize: 13, marginBottom: 12 }}>{generateError}</p>
+            ) : null}
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!selectedSubjectId || !selectedSubjectMeta?.can_generate || generatingMock}
+              onClick={handleGenerateMock}
+              style={{ padding: '10px 20px', fontSize: 14, opacity: generatingMock ? 0.7 : 1 }}
+            >
+              {generatingMock ? 'Building mock exam…' : 'Create mock exam from sample papers →'}
+            </button>
+            {selectedSubjectMeta && !selectedSubjectMeta.can_generate ? (
+              <p style={{ fontSize: 12, color: '#F59E0B', marginTop: 10, marginBottom: 0 }}>
+                Complete chapter questionnaires to add more questions (need at least 5).
+              </p>
+            ) : null}
+            {(referencePapers.length > 0 || samplePapersForSubject.length > 0) && selectedSubjectMeta ? (
+              <div style={{ marginTop: 16, fontSize: 12, color: 'var(--muted-foreground)' }}>
+                <strong style={{ color: 'var(--foreground)' }}>Pattern references: </strong>
+                {(referencePapers.length ? referencePapers : samplePapersForSubject.slice(0, 3))
+                  .map((p) => p.title)
+                  .join(' · ')}
+              </div>
+            ) : null}
+          </div>
+
+          {testsToShow.length === 0 ? (
+            <p style={{ color: 'var(--muted-foreground)', fontSize: 14, textAlign: 'center', padding: 24 }}>
+              Pick a subject and tap &quot;Create mock exam&quot; to generate your timed test.
+            </p>
+          ) : null}
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 24 }}>
-            {mockTests.map((test) => (
+            {testsToShow.map((test) => (
               <div
                 key={test.id}
                 className="section-card card-hover"
@@ -708,7 +842,12 @@ export default function ExamPrep({ navigate }: Props) {
       {/* Tab: Sample Papers & PYQs */}
       {activeTab === 'papers' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {samplePapers.map((paper) => (
+          {selectedSubjectMeta ? (
+            <p style={{ fontSize: 13, color: 'var(--muted-foreground)', margin: 0 }}>
+              Showing sample papers & PYQs for <strong>{selectedSubjectMeta.name}</strong> (change subject on Mock Tests tab).
+            </p>
+          ) : null}
+          {samplePapersForSubject.map((paper) => (
             <div
               key={paper.id}
               className="section-card card-hover"
@@ -810,28 +949,100 @@ export default function ExamPrep({ navigate }: Props) {
       {/* Tab: Performance */}
       {activeTab === 'performance' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+          {performanceLoading && !performance ? (
+            <p style={{ color: 'var(--muted-foreground)', fontSize: 14 }}>Loading your exam stats…</p>
+          ) : null}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 18 }}>
             <div className="section-card" style={{ padding: 24 }}>
               <div style={{ fontSize: 13, color: 'var(--muted-foreground)', fontWeight: 600 }}>Tests Attempted</div>
-              <div style={{ fontSize: 32, fontWeight: 800, color: 'var(--primary)', marginTop: 8 }}>3</div>
-              <div style={{ fontSize: 12, color: '#10B981', marginTop: 4 }}>+1 this week</div>
+              <div style={{ fontSize: 32, fontWeight: 800, color: 'var(--primary)', marginTop: 8 }}>
+                {performance?.total_attempts ?? 0}
+              </div>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: (performance?.attempts_this_week ?? 0) > 0 ? '#10B981' : 'var(--muted-foreground)',
+                  marginTop: 4,
+                }}
+              >
+                {(performance?.attempts_this_week ?? 0) > 0
+                  ? `+${performance!.attempts_this_week} this week`
+                  : 'Complete a mock test to track progress'}
+              </div>
             </div>
             <div className="section-card" style={{ padding: 24 }}>
               <div style={{ fontSize: 13, color: 'var(--muted-foreground)', fontWeight: 600 }}>Average Score</div>
-              <div style={{ fontSize: 32, fontWeight: 800, color: '#F59E0B', marginTop: 8 }}>84.5%</div>
+              <div style={{ fontSize: 32, fontWeight: 800, color: '#F59E0B', marginTop: 8 }}>
+                {(performance?.total_attempts ?? 0) > 0 ? `${performance!.average_percentage}%` : '—'}
+              </div>
               <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>Across all subjects</div>
             </div>
             <div className="section-card" style={{ padding: 24 }}>
               <div style={{ fontSize: 13, color: 'var(--muted-foreground)', fontWeight: 600 }}>Pass Rate</div>
-              <div style={{ fontSize: 32, fontWeight: 800, color: '#10B981', marginTop: 8 }}>100%</div>
-              <div style={{ fontSize: 12, color: '#10B981', marginTop: 4 }}>Passing criteria met</div>
+              <div style={{ fontSize: 32, fontWeight: 800, color: '#10B981', marginTop: 8 }}>
+                {(performance?.total_attempts ?? 0) > 0 ? `${performance!.pass_rate}%` : '—'}
+              </div>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: (performance?.pass_rate ?? 0) >= 50 ? '#10B981' : '#F59E0B',
+                  marginTop: 4,
+                }}
+              >
+                {(performance?.total_attempts ?? 0) === 0
+                  ? 'Based on your submitted mocks'
+                  : (performance!.pass_rate ?? 0) >= 50
+                    ? 'Passing criteria met'
+                    : 'Keep practicing'}
+              </div>
             </div>
             <div className="section-card" style={{ padding: 24 }}>
               <div style={{ fontSize: 13, color: 'var(--muted-foreground)', fontWeight: 600 }}>Highest Score</div>
-              <div style={{ fontSize: 32, fontWeight: 800, color: '#8B5CF6', marginTop: 8 }}>92%</div>
-              <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>Science Board Mock</div>
+              <div style={{ fontSize: 32, fontWeight: 800, color: '#8B5CF6', marginTop: 8 }}>
+                {(performance?.total_attempts ?? 0) > 0 ? `${performance!.highest_percentage}%` : '—'}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
+                {performance?.highest_test_title || 'Your best mock attempt'}
+              </div>
             </div>
           </div>
+
+          {(performance?.recent_attempts?.length ?? 0) > 0 && (
+            <div className="section-card" style={{ padding: 24 }}>
+              <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 16px' }}>Recent mock attempts</h3>
+              <div>
+                {performance!.recent_attempts.map((row) => {
+                  const mutedStyle = { fontSize: 12, color: 'var(--muted-foreground)' as const }
+                  const passStyle = { fontWeight: 800, color: row.is_passed ? '#10B981' : '#F59E0B' }
+                  return (
+                    <div
+                      key={row.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '12px 0',
+                        borderBottom: '1px solid rgba(0,0,0,0.06)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 14 }}>{row.mock_test_title}</div>
+                        <div style={mutedStyle}>
+                          {row.correct_answers}/{row.total_questions} correct
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={passStyle}>{Math.round(row.score_percentage)}%</div>
+                        <div style={{ fontSize: 11, ...mutedStyle }}>
+                          {row.is_passed ? 'Passed' : 'Not passed'}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

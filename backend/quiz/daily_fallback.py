@@ -1,4 +1,4 @@
-"""Local MCQ fallback when Gemini or the question bank cannot fill a daily challenge."""
+"""Local MCQ fallback when Llama or the question bank cannot fill a daily challenge."""
 
 from quiz.models import Question
 

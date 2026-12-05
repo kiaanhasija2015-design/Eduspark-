@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import type { Page } from '../App'
+import MarketingHero from '../components/MarketingHero'
 
 interface Props {
   navigate: (p: Page) => void
@@ -69,151 +69,13 @@ const features = [
   },
 ]
 
-const floatingIcons = ['📐', '🔬', '📚', '🧪', '🌍', '✏️', '🔭', '🎨', '📏', '🧲']
-
 export default function Landing({ navigate }: Props) {
-  const [searchQuery, setSearchQuery] = useState('')
-
   return (
     <div style={{ fontFamily: 'Poppins, sans-serif', overflow: 'hidden' }}>
-      {/* Hero */}
-      <section
-        style={{
-          minHeight: 'calc(100vh - 68px)',
-          position: 'relative',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '60px 24px',
-          overflow: 'hidden',
-        }}
-      >
-        {/* Background mesh */}
-        <div style={{
-          position: 'absolute', inset: 0, zIndex: 0,
-          background: 'radial-gradient(ellipse 80% 60% at 50% -10%, rgba(79,70,229,0.12) 0%, transparent 70%), radial-gradient(ellipse 60% 40% at 90% 80%, rgba(139,92,246,0.1) 0%, transparent 60%)',
-        }} />
+      <MarketingHero embedded />
 
-        {/* Floating icons */}
-        {floatingIcons.map((icon, i) => (
-          <div
-            key={i}
-            className={i % 2 === 0 ? 'float' : 'float-delayed'}
-            style={{
-              position: 'absolute',
-              fontSize: 22 + (i % 3) * 6,
-              opacity: 0.25,
-              left: `${8 + (i * 9) % 85}%`,
-              top: `${10 + (i * 13) % 75}%`,
-              zIndex: 0,
-              pointerEvents: 'none',
-            }}
-          >
-            {icon}
-          </div>
-        ))}
-
-        <div style={{ position: 'relative', zIndex: 1, maxWidth: 900, textAlign: 'center' }}>
-          {/* Badge */}
-          <div
-            className="fade-up"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              background: 'rgba(79,70,229,0.08)',
-              border: '1px solid rgba(79,70,229,0.2)',
-              borderRadius: 100,
-              padding: '6px 16px',
-              marginBottom: 28,
-              fontSize: 13,
-              fontWeight: 600,
-              color: 'var(--primary)',
-            }}
-          >
-            <span style={{
-              width: 8, height: 8, borderRadius: '50%',
-              background: '#22C55E',
-              display: 'inline-block',
-              boxShadow: '0 0 8px #22C55E',
-            }} />
-            AI-Powered Learning for Classes 1–10
-          </div>
-
-          {/* Headline */}
-          <h1
-            className="fade-up"
-            style={{
-              fontSize: 'clamp(40px, 7vw, 78px)',
-              fontWeight: 800,
-              lineHeight: 1.1,
-              letterSpacing: '-2px',
-              marginBottom: 24,
-              color: 'var(--foreground)',
-            }}
-          >
-            Learn Smarter with{' '}
-            <span className="hero-ai-education">
-              <span className="gradient-text">AI-Powered</span>
-              <br />Education
-            </span>
-          </h1>
-
-          <p
-            className="fade-up"
-            style={{
-              fontSize: 18,
-              color: 'var(--muted-foreground)',
-              maxWidth: 560,
-              margin: '0 auto 40px',
-              lineHeight: 1.7,
-              fontWeight: 400,
-            }}
-          >
-            Master every subject from Class 1 to 10 with personalized AI tutoring, gamified lessons,
-            interactive quizzes, and smart revision tools.
-          </p>
-
-          {/* Search bar */}
-          <div
-            className="fade-up"
-            style={{
-              display: 'flex',
-              gap: 12,
-              maxWidth: 560,
-              margin: '0 auto 40px',
-              padding: 8,
-              background: 'var(--card)',
-              borderRadius: 16,
-              boxShadow: '0 8px 40px rgba(79,70,229,0.12)',
-              border: '1px solid rgba(79,70,229,0.1)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', flex: 1, paddingLeft: 12, gap: 10 }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-subtle)" strokeWidth="2">
-                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-              </svg>
-              <input
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search subjects, chapters, topics..."
-                style={{
-                  border: 'none',
-                  outline: 'none',
-                  fontFamily: 'Poppins, sans-serif',
-                  fontSize: 15,
-                  color: 'var(--foreground)',
-                  background: 'transparent',
-                  flex: 1,
-                }}
-              />
-            </div>
-            <button className="btn-primary" style={{ borderRadius: 10, padding: '10px 20px', fontSize: 14 }}>
-              Search
-            </button>
-          </div>
-
-          {/* CTA buttons */}
+      <section style={{ padding: '0 24px 48px', marginTop: -32, position: 'relative', zIndex: 2 }}>
+        <div style={{ maxWidth: 1050, margin: '0 auto' }}>
           <div className="fade-up" style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap', marginBottom: 36 }}>
             <button className="btn-primary" style={{ fontSize: 16, padding: '14px 36px' }} onClick={() => navigate('classes')}>
               Start Learning
@@ -222,13 +84,15 @@ export default function Landing({ navigate }: Props) {
             <button className="btn-secondary" style={{ fontSize: 16, padding: '13px 36px' }} onClick={() => navigate('subjects')}>
               Explore Subjects
             </button>
+            <button className="btn-secondary" style={{ fontSize: 16, padding: '13px 36px' }} onClick={() => navigate('dashboard')}>
+              Your Dashboard
+            </button>
           </div>
 
-          {/* 5 Core Home Screen Options */}
-          <div className="fade-up" style={{ maxWidth: 1050, margin: '0 auto 36px' }}>
+          <div className="fade-up" style={{ marginBottom: 36 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
               {[
-                { icon: '🎒', title: 'Classes 1–10', desc: 'Browse grades & boards', page: 'classes' as Page, color: '#3B82F6', grad: 'linear-gradient(135deg, #3B82F6, #1D4ED8)' },
+                { icon: '🎒', title: 'Classes I–XII', desc: 'Browse grades & boards', page: 'classes' as Page, color: '#3B82F6', grad: 'linear-gradient(135deg, #3B82F6, #1D4ED8)' },
                 { icon: '⚡', title: 'Daily Challenge', desc: 'Solve & keep streak', page: 'daily-challenge' as Page, color: '#F59E0B', grad: 'linear-gradient(135deg, #F59E0B, #D97706)' },
                 { icon: '🤖', title: 'AI Study Assistant', desc: 'Instant 24/7 AI tutor', page: 'ai-tutor' as Page, color: '#7C3AED', grad: 'linear-gradient(135deg, #7C3AED, #8B5CF6)' },
                 { icon: '📓', title: 'Saved Notes', desc: 'Formulas & revision', page: 'saved-notes' as Page, color: '#06B6D4', grad: 'linear-gradient(135deg, #06B6D4, #0891B2)' },
@@ -279,10 +143,10 @@ export default function Landing({ navigate }: Props) {
               ))}
             </div>
           </div>
-          
+
           <div className="fade-up" style={{ textAlign: 'center', marginTop: 12 }}>
             <span style={{ color: 'var(--muted-foreground)', fontSize: 14, fontWeight: 500 }}>
-              This website has been created by Kiaan Hasija, an 11-year old child prodigy and one of the world&apos;s youngest entrepreneurs
+              Proudly conceptualised, designed, and developed entirely by Kiaan Hasija — an 11-year-old Grade 6 child prodigy, turning his passion, imagination, and coding skills into reality.
             </span>
           </div>
         </div>

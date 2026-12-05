@@ -42,9 +42,10 @@ def award_xp(user, amount: int, source: str, description: str = ""):
         user=user,
         amount=amount,
         source=source,
-        description=description,
+        description=description or source,
     )
     bump_daily_activity(user, xp=amount)
+    user.profile.update_streak()
 
 
 def record_study_minutes(user, minutes: int):

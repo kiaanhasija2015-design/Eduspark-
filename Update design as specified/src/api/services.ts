@@ -111,6 +111,23 @@ export interface DailyChallenge {
   difficulty?: ChallengeDifficulty
 }
 
+export interface DailyChallengeCompleteResult {
+  already_completed: boolean
+  correct?: number
+  total?: number
+  xp_earned?: number
+  xp_from_questions?: number
+  xp_bonus?: number
+  message?: string
+  stats?: {
+    xp_points: number
+    daily_streak: number
+    longest_streak: number
+    coins: number
+    total_questions_solved?: number
+  }
+}
+
 export interface SavedNote {
   id: number
   title: string
@@ -118,6 +135,32 @@ export interface SavedNote {
   chapter?: number
   is_ai_generated: boolean
   updated_at: string
+}
+
+export interface ExamAttemptSummary {
+  id: number
+  mock_test: number
+  mock_test_title: string
+  total_questions: number
+  correct_answers: number
+  wrong_answers: number
+  skipped_answers: number
+  marks_obtained: number
+  score_percentage: number
+  is_passed: boolean
+  time_taken_seconds: number
+  completed_at: string | null
+}
+
+export interface ExamPerformanceSummary {
+  total_attempts: number
+  passed_count: number
+  pass_rate: number
+  average_percentage: number
+  highest_percentage: number
+  highest_test_title: string
+  attempts_this_week: number
+  recent_attempts: ExamAttemptSummary[]
 }
 
 export interface MockTest {
@@ -133,6 +176,26 @@ export interface MockTest {
   question_count: number
   instructions: string
   questions?: Question[]
+}
+
+export interface ExamSetupSubject {
+  id: number
+  name: string
+  subject_type: string
+  sample_paper_count: number
+  official_sample_count: number
+  pyq_count: number
+  question_bank_count: number
+  can_generate: boolean
+  latest_paper_year: number | null
+}
+
+export interface ExamSetup {
+  class_level: number
+  class_name: string
+  board_name: string
+  stream: string
+  subjects: ExamSetupSubject[]
 }
 
 export interface SamplePaper {
@@ -242,29 +305,70 @@ export interface UserProgress {
 
 export const quizService = {
   getDailyChallenge: () => api.get<DailyChallenge>('/quiz/daily-challenge/'),
-  generateDailyChallenge: (data: { subject: string; difficulty: ChallengeDifficulty }) =>
-    api.post<DailyChallenge>('/quiz/daily-challenge/generate/', data),
+  generateDailyChallenge: (data: {
+    subject: string
+    difficulty: ChallengeDifficulty
+    use_ai?: boolean
+  }) => api.post<DailyChallenge>('/quiz/daily-challenge/generate/', data),
+  completeDailyChallenge: (data: {
+    answers: { question_id: number; user_answer: string }[]
+    time_taken_seconds?: number
+  }) => api.post<DailyChallengeCompleteResult>('/quiz/daily-challenge/complete/', data),
   getImportantQuestions: (chapterId: number) =>
     api.get<Question[]>(`/quiz/important-questions/?chapter_id=${chapterId}`),
   getQuestions: (params: { subject_id?: number; chapter_id?: number; type?: string; difficulty?: string }) => {
     const qs = new URLSearchParams(params as any).toString()
     return api.get<Question[]>(`/quiz/questions/?${qs}`)
   },
-  generateAIQuiz: (data: { grade: number; board: string; topic: string; question_type?: string; num_questions?: number }) =>
-    api.post<Question[]>('/quiz/generate/', data),
+  generateAIQuiz: (data: {
+    grade: number
+    board: string
+    topic: string
+    subject?: string
+    chapter_id?: number
+    force_ai?: boolean
+    question_type?: string
+    num_questions?: number
+  }) => api.post<Question[]>('/quiz/generate/', data),
   submitAttempt: (data: { title: string; quiz_type: string; answers: { question_id: number; user_answer: string; time_taken_seconds?: number }[] }) =>
     api.post<any>('/quiz/attempt/', data),
 }
 
 export const examService = {
+  getSetup: (params: { class_level: number; board: string; stream?: string }) => {
+    const qs = new URLSearchParams()
+    qs.set('class_level', String(params.class_level))
+    qs.set('board', params.board)
+    if (params.stream) qs.set('stream', params.stream)
+    return api.get<ExamSetup>(`/exams/setup/?${qs.toString()}`)
+  },
+  generateMockTest: (subjectId: number) =>
+    api.post<{ mock_test: MockTest; sample_papers: SamplePaper[] }>('/exams/mock-tests/generate/', {
+      subject_id: subjectId,
+    }),
   getMockTests: (params?: { class_level?: number; board?: number; subject?: number }) => {
     const qs = params ? new URLSearchParams(params as any).toString() : ''
     return api.get<MockTest[]>(`/exams/mock-tests/?${qs}`)
   },
   getMockTestDetail: (testId: number) => api.get<MockTest>(`/exams/mock-tests/${testId}/`),
-  submitMockAttempt: (testId: number, answers: Record<string, string>, timeTakenSeconds: number) =>
-    api.post<any>(`/exams/mock-tests/${testId}/attempt/`, { answers, time_taken_seconds: timeTakenSeconds }),
-  getPerformance: () => api.get<any>('/exams/performance/'),
+  submitMockAttempt: (
+    testId: number,
+    answers: Record<string, string>,
+    timeTakenSeconds: number
+  ) =>
+    api.post<{
+      attempt: ExamAttemptSummary
+      evaluations: {
+        question_id: number
+        question_text?: string
+        user_answer: string
+        correct_answer?: string
+        is_correct: boolean
+      }[]
+      passing_marks: number
+      total_marks: number
+    }>(`/exams/mock-tests/${testId}/attempt/`, { answers, time_taken_seconds: timeTakenSeconds }),
+  getPerformance: () => api.get<ExamPerformanceSummary>('/exams/performance/'),
   getSamplePapers: (params?: { class_level?: number; board?: number; subject?: number; year?: number }) => {
     const qs = params ? new URLSearchParams(params as any).toString() : ''
     return api.get<SamplePaper[]>(`/exams/sample-papers/?${qs}`)
@@ -316,7 +420,10 @@ export interface DashboardPayload {
     xp_points: number
     coins: number
     daily_streak: number
+    longest_streak?: number
     total_study_time_minutes: number
+    total_questions_solved?: number
+    total_chapters_completed?: number
   }
   daily_goal: {
     goal_xp: number

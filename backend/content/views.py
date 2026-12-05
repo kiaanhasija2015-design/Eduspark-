@@ -7,8 +7,16 @@ from rest_framework.response import Response
 
 from curriculum.models import Chapter, Subject
 
-from .chapter_seed import chapter_needs_seed, seed_chapter_content
-from .models import ContentBlock, Resource, SavedNote, UserProgress, UserSubjectProgress
+from .chapter_seed import chapter_needs_seed, seed_chapter_content_fast
+from .chapter_content_fallback import content_is_placeholder
+from .models import (
+    ContentBlock,
+    Resource,
+    SavedNote,
+    UserChapterSectionProgress,
+    UserProgress,
+    UserSubjectProgress,
+)
 from .progress_utils import (
     refresh_subject_progress,
     section_progress_map,
@@ -32,9 +40,12 @@ def _ensure_chapter_seeded(chapter_id: int) -> None:
         chapter = Chapter.objects.get(pk=chapter_id, is_active=True)
     except Chapter.DoesNotExist:
         return
-    if chapter_needs_seed(chapter):
+    stale = content_is_placeholder(
+        list(ContentBlock.objects.filter(chapter=chapter).order_by("order", "id")[:8])
+    )
+    if chapter_needs_seed(chapter) or stale:
         try:
-            seed_chapter_content(chapter, use_internet=True)
+            seed_chapter_content_fast(chapter, force=stale)
         except Exception:
             pass
 
@@ -212,8 +223,12 @@ def subject_chapter_sections_progress(request, subject_id):
             {
                 "chapter_id": ch_id,
                 "sections": sections,
-                "tabs_done": sum(1 for k in ("information", "sources", "important") if sections.get(k)),
-                "chapter_complete": all(sections.get(k) for k in ("information", "sources", "important")),
+                "tabs_done": sum(
+                    1 for k in UserChapterSectionProgress.TRACKED_FOR_CHAPTER_PERCENT if sections.get(k)
+                ),
+                "chapter_complete": all(
+                    sections.get(k) for k in UserChapterSectionProgress.TRACKED_FOR_CHAPTER_PERCENT
+                ),
             }
         )
     return Response({"subject_id": subject_id, "chapters": chapters})

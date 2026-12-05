@@ -14,7 +14,7 @@ from .serializers import (
     ExplainTopicSerializer,
     GenerateNotesSerializer,
 )
-from .gemini_client import chat_with_ai, generate_revision_notes
+from .llama_client import chat_with_ai, generate_revision_notes
 
 
 @api_view(["POST"])
@@ -80,7 +80,6 @@ def send_message(request):
         from rewards.xp_utils import award_xp
 
         award_xp(request.user, 5, "ai_tutor", "AI tutor message")
-        request.user.profile.update_streak()
 
     return Response({
         "session_id": session.id,

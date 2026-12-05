@@ -12,7 +12,7 @@ TRACKED_SECTIONS = UserChapterSectionProgress.TRACKED_FOR_CHAPTER_PERCENT
 
 
 def recompute_chapter_progress(user, chapter: Chapter) -> UserProgress:
-    """Sync chapter row from section marks (Information, Sources, Important)."""
+    """Sync chapter row from section marks (Information and AI Questionnaire)."""
     done = 0
     for section in TRACKED_SECTIONS:
         row = UserChapterSectionProgress.objects.filter(

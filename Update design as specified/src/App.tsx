@@ -13,6 +13,7 @@ import ExamPrep from './pages/ExamPrep'
 import DailyChallenge from './pages/DailyChallenge'
 import Friends from './pages/Friends'
 import AuthGate from './pages/AuthGate'
+import Landing from './pages/Landing'
 import { clearAuthToken, getAuthToken } from './api/client'
 import { authService, type AuthProfile, type AuthSession, type AuthUser } from './api/services'
 import './pages/AuthGate.css'
@@ -53,7 +54,7 @@ export default function App() {
     document.documentElement.dataset.mode = mode
     try { localStorage.setItem('eduspark-mode', mode) } catch { /* Storage may be disabled. */ }
   }, [mode])
-  const [page, setPage] = useState<Page>('dashboard')
+  const [page, setPage] = useState<Page>('landing')
   const [selectedClass, setSelectedClass] = useState<number>(10)
   const [selectedBoard, setSelectedBoard] = useState<string>('CBSE')
 
@@ -77,6 +78,13 @@ export default function App() {
     return () => { cancelled = true }
   }, [])
 
+  const patchProfile = (patch: Partial<NonNullable<AuthSession['profile']>>) => {
+    setAuth((prev) => {
+      if (prev.status !== 'ready' || !prev.profile) return prev
+      return { ...prev, profile: { ...prev.profile, ...patch } }
+    })
+  }
+
   const enterApp = (session: AuthSession) => {
     setAuth({ status: 'ready', user: session.user, profile: session.profile })
     if (session.profile?.class_number) {
@@ -85,7 +93,7 @@ export default function App() {
     if (session.profile?.board_code) {
       setSelectedBoard(session.profile.board_code === 'STATE' ? 'State Board' : session.profile.board_code)
     }
-    setPage('dashboard')
+    setPage('landing')
   }
 
   useEffect(() => {
@@ -105,11 +113,11 @@ export default function App() {
     }
     clearAuthToken()
     setAuth({ status: 'guest', notice: 'You have signed out.' })
-    setPage('dashboard')
+    setPage('landing')
   }
 
   const navigate = (p: Page) => {
-    setPage(p === 'landing' ? 'dashboard' : p)
+    setPage(p)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -130,8 +138,17 @@ export default function App() {
 
   const renderPage = () => {
     switch (page) {
+      case 'landing':
+        return <Landing navigate={navigate} />
       case 'dashboard':
-        return <Dashboard navigate={navigate} user={auth.user} profile={auth.profile} />
+        return (
+          <Dashboard
+            navigate={navigate}
+            user={auth.user}
+            profile={auth.profile}
+            profileVersion={`${auth.profile?.xp_points ?? 0}-${auth.profile?.daily_streak ?? 0}`}
+          />
+        )
       case 'classes':
         return <ClassSelection navigate={navigate} profile={auth.profile} />
       case 'board':
@@ -143,7 +160,14 @@ export default function App() {
           />
         )
       case 'subjects':
-        return <Subjects navigate={navigate} selectedClass={selectedClass} selectedBoard={selectedBoard} />
+        return (
+          <Subjects
+            navigate={navigate}
+            selectedClass={selectedClass}
+            selectedBoard={selectedBoard}
+            profile={auth.profile}
+          />
+        )
       case 'ai-tutor':
         return <AITutor navigate={navigate} userName={auth.user.full_name} />
       case 'quiz':
@@ -164,13 +188,33 @@ export default function App() {
       case 'saved-notes':
         return <SavedNotes navigate={navigate} userId={auth.user.id} />
       case 'exam-prep':
-        return <ExamPrep navigate={navigate} selectedClass={selectedClass} selectedBoard={selectedBoard} />
+        return (
+          <ExamPrep
+            navigate={navigate}
+            selectedClass={selectedClass}
+            selectedBoard={selectedBoard}
+            profile={auth.profile}
+          />
+        )
       case 'daily-challenge':
-        return <DailyChallenge navigate={navigate} profile={auth.profile} />
+        return (
+          <DailyChallenge
+            navigate={navigate}
+            profile={auth.profile}
+            onProfileStatsUpdate={patchProfile}
+          />
+        )
       case 'friends':
         return <Friends navigate={navigate} user={auth.user} />
       default:
-        return <Dashboard navigate={navigate} user={auth.user} profile={auth.profile} />
+        return (
+          <Dashboard
+            navigate={navigate}
+            user={auth.user}
+            profile={auth.profile}
+            profileVersion={`${auth.profile?.xp_points ?? 0}-${auth.profile?.daily_streak ?? 0}`}
+          />
+        )
     }
   }
 

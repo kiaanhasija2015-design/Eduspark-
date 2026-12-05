@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Page } from '../App'
-import logoImg from '../imports/image.png'
+import logoImg from '../imports/logo-circle.png'
 
 interface Props {
   page: Page
@@ -10,7 +10,7 @@ interface Props {
 }
 
 const navLinks: { label: string; page: Page }[] = [
-  { label: 'Home', page: 'dashboard' },
+  { label: 'Home', page: 'landing' },
   { label: 'Subjects', page: 'subjects' },
   { label: '⚡ Daily Challenge', page: 'daily-challenge' },
   { label: '🤖 AI Tutor', page: 'ai-tutor' },
@@ -33,7 +33,7 @@ export default function Navbar({ page, navigate, initial = 'E', onSignOut }: Pro
         <button
           type="button"
           className="app-nav__logo"
-          onClick={() => navigate('dashboard')}
+          onClick={() => navigate('landing')}
           aria-label="EduSpark home"
         >
           <img src={logoImg} alt="EduSpark" className="app-nav__logo-img" />

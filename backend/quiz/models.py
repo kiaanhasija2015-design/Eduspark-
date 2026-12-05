@@ -117,7 +117,6 @@ class QuizAttempt(models.Model):
 
             award_xp(self.user, self.xp_earned, "quiz", self.title)
             self.user.profile.total_questions_solved += self.total_questions
-            self.user.profile.update_streak()
             self.user.profile.save(update_fields=["total_questions_solved"])
 
 

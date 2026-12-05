@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyc
+.Python
+.venv/
+venv/
+*.egg-info/
+
+# Django / secrets
+backend/.env
+backend/db.sqlite3
+*.sqlite3
+
+# Node
+node_modules/
+dist/
+Update design as specified/node_modules/
+Update design as specified/dist/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.local

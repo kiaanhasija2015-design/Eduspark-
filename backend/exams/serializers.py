@@ -2,7 +2,24 @@
 
 from rest_framework import serializers
 from .models import MockTest, ExamAttempt, SamplePaper
+from quiz.models import Question
 from quiz.serializers import QuestionSerializer
+
+
+class ExamQuestionSerializer(serializers.ModelSerializer):
+    """Questions served during a live mock (no correct answer)."""
+
+    class Meta:
+        model = Question
+        fields = [
+            "id",
+            "question_type",
+            "difficulty",
+            "text",
+            "options",
+            "explanation",
+            "xp_reward",
+        ]
 
 
 class MockTestListSerializer(serializers.ModelSerializer):
@@ -40,7 +57,7 @@ class MockTestListSerializer(serializers.ModelSerializer):
 class MockTestDetailSerializer(MockTestListSerializer):
     """Detailed view including test questions without answers."""
 
-    questions = QuestionSerializer(many=True, read_only=True)
+    questions = ExamQuestionSerializer(many=True, read_only=True)
 
     class Meta(MockTestListSerializer.Meta):
         fields = MockTestListSerializer.Meta.fields + ["questions"]
@@ -81,6 +98,10 @@ class ExamAttemptSerializer(serializers.ModelSerializer):
             "completed_at",
             "is_completed",
         ]
+
+
+class GenerateMockTestSerializer(serializers.Serializer):
+    subject_id = serializers.IntegerField(min_value=1)
 
 
 class SubmitExamAttemptSerializer(serializers.Serializer):

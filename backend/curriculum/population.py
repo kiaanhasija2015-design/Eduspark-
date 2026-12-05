@@ -1,6 +1,7 @@
 """Populate classes, boards, class-board links, subjects, and placeholder chapters."""
 
 from curriculum.catalog import BOARDS_BY_CLASS, SubjectTemplate, filter_for_stream, templates_for_class
+from content.chapter_llama import generate_subject_chapter_titles
 from curriculum.chapter_outlines import chapter_titles_for
 from curriculum.models import Board, Chapter, ClassBoard, ClassLevel, Subject
 
@@ -115,7 +116,17 @@ def populate_curriculum(stdout=None, placeholder_chapters: int = 10) -> dict:
                     else:
                         kept.add(ch.chapter_number)
 
-                titles = chapter_titles_for(tpl, chapters_to_make)
+                stream = ", ".join(tpl.streams) if getattr(tpl, "streams", None) else ""
+                titles = generate_subject_chapter_titles(
+                    subject_name=tpl.name,
+                    board_name=board_code,
+                    class_num=class_num,
+                    count=chapters_to_make,
+                    stream_hint=stream,
+                )
+                if len(titles) < chapters_to_make:
+                    fallback = chapter_titles_for(tpl, chapters_to_make)
+                    titles = (titles + fallback)[0:chapters_to_make]
                 for num, title in enumerate(titles, start=1):
                     _, created = Chapter.objects.update_or_create(
                         subject=subj,

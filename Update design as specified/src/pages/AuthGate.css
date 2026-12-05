@@ -195,6 +195,15 @@
   border: 1px solid rgba(139, 92, 246, 0.2);
 }
 
+.marketing-hero__logo {
+  display: block;
+  width: min(240px, 52vw);
+  height: auto;
+  margin: 0 auto 24px;
+  object-fit: contain;
+  filter: drop-shadow(0 12px 28px rgba(99, 102, 241, 0.18));
+}
+
 .gate-hero__title {
   margin: 0 0 22px;
   font-family: Poppins, sans-serif;
@@ -343,6 +352,36 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-size: 13px;
+}
+
+.gate-brand {
+  position: absolute;
+  top: clamp(20px, 4vw, 44px);
+  left: clamp(20px, 4vw, 56px);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gate-brand__logo {
+  height: clamp(32px, 5vw, 38px);
+  width: auto;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.22));
+}
+
+.gate-brand__name {
+  font-family: Poppins, sans-serif;
+  font-size: clamp(15px, 2.2vw, 17px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #f6f1e7;
+}
+
+.gate-story__body {
+  padding-top: clamp(44px, 8vw, 58px);
 }
 
 .gate-mark i {
@@ -1048,6 +1087,8 @@
 @media (max-width: 980px) {
   .gate { grid-template-columns: 1fr; }
   .gate-story { min-height: auto; padding: 32px 22px 28px; }
+  .gate-brand { top: 28px; left: 22px; }
+  .gate-brand__logo { height: 34px; }
   .gate-theme-bar { top: 14px; right: 14px; }
   .gate-panel { min-height: auto; padding: 18px 16px 32px; }
   .form-grid.two { grid-template-columns: 1fr; }

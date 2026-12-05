@@ -96,6 +96,8 @@ def subjects_for_board(request, board_id, class_id=None):
 
     allowed_names = None
     if class_board.class_level.number >= 11:
+        if not stream:
+            stream = "Science"
         allowed = {
             t.name
             for t in filter_for_stream(
@@ -158,17 +160,21 @@ def my_curriculum(request):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    subjects = Subject.objects.filter(class_board=class_board, is_active=True).order_by("order", "name")
+    subjects = list(
+        Subject.objects.filter(class_board=class_board, is_active=True).order_by("order", "name")
+    )
     stream = profile.stream or ""
     if class_level.number >= 11:
+        stream = stream or "Science"
         allowed = {
             t.name for t in filter_for_stream(templates_for_class(class_level.number), stream)
         }
-        subjects = subjects.filter(name__in=allowed)
+        subjects = [s for s in subjects if s.name in allowed]
 
-    picked = profile.study_subjects or []
+    picked = [p for p in (profile.study_subjects or []) if p]
     if picked:
-        subjects = subjects.filter(name__in=picked)
+        prefer = {name: index for index, name in enumerate(picked)}
+        subjects.sort(key=lambda s: (prefer.get(s.name, len(picked) + s.order), s.name))
 
     from content.progress_utils import subject_progress_payload
 

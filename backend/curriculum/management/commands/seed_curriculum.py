@@ -22,4 +22,8 @@ class Command(BaseCommand):
             stdout=self.stdout,
             placeholder_chapters=max(1, options["chapters"]),
         )
-        self.stdout.write(self.style.SUCCESS("Curriculum seed complete."))
+        self.stdout.write(
+            self.style.SUCCESS(
+                "Curriculum seed complete. Chapter titles are generated with Llama where possible."
+            )
+        )
