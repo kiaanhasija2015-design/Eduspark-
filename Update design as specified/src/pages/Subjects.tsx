@@ -235,13 +235,17 @@ export default function Subjects({ navigate, selectedClass, selectedBoard, profi
   }
 
   useEffect(() => {
-    if (!selectedTopic || !activeSubject) {
-      setQuestionList([])
+    if (
+      activeTab !== 'Questionnaire' ||
+      !selectedTopic ||
+      !activeSubject
+    ) {
+      if (activeTab !== 'Questionnaire') setQuestionList([])
       return
     }
     void loadChapterQuestions()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeChapterId, selectedQType, selectedTopic, activeSubject])
+  }, [activeTab, activeChapterId, selectedQType, selectedTopic, activeSubject])
 
   const handleGenerateQuestions = async (e: React.FormEvent) => {
     e.preventDefault()

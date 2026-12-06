@@ -99,7 +99,7 @@ def generate_contents(
         "model": _ollama_model(),
         "messages": messages,
         "stream": False,
-        "keep_alive": "10m",
+        "keep_alive": getattr(settings, "OLLAMA_KEEP_ALIVE", "10m"),
         "options": {
             "temperature": temperature,
             "num_predict": max_output_tokens,

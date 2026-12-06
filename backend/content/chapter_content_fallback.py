@@ -407,7 +407,6 @@ def build_fallback_chapter_payload(chapter, *, minimum: int = MIN_PER_TAB) -> di
     curated = _curated_extra(ctx["subject_name"], ctx["chapter_title"])
     subtopics = _infer_subtopics(ctx["subject_name"], ctx["chapter_title"])
     formulas = _infer_formulas(ctx["subject_name"], ctx["chapter_title"], curated)
-
     blocks: list[dict[str, Any]] = [
         {
             "content_type": "explanation",

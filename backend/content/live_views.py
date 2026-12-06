@@ -1,10 +1,71 @@
 """DB-free content views — chapter info & questions generated live by Ollama."""
 
+from django.conf import settings
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from ai_tutor.llama_client import generate_text, _parse_json_payload, generate_quiz_questions
+from ai_tutor.ollama_cache import cache_get, cache_set
+
+from .ollama_blocks import blocks_from_llama_payload
+
+
+def _generate_info_blocks(
+    *,
+    class_num: int,
+    board: str,
+    subject: str,
+    chapter: str,
+    chapter_num: str,
+) -> list[dict]:
+    """Compact but useful study notes (4 blocks) — faster than full 6-block mode."""
+    is_math_science = subject.lower() in (
+        "mathematics",
+        "maths",
+        "science",
+        "physics",
+        "chemistry",
+        "biology",
+    )
+    block3 = (
+        "formula: 3–4 numbered formulas with symbols and when to use"
+        if is_math_science
+        else "key_point: 4 syllabus facts as bullets"
+    )
+
+    prompt = (
+        f"Class {class_num} {board} {subject}, unit \"{chapter}\" (Ch.{chapter_num}). "
+        f"Syllabus-accurate for Class {class_num} only. "
+        "JSON array of exactly 4 objects. Keys: content_type, title, body, order (1-4). "
+        "1 explanation: intro + 4 subtopic bullets + 2 learning goals. "
+        "2 definition: one core term, meaning, tiny example. "
+        f"3 {block3}. "
+        "4 summary: 2 exam tips + 1 common mistake. "
+        "Each body 70–90 words, markdown bullets OK, teach clearly. No filler."
+    )
+
+    max_tokens = getattr(settings, "OLLAMA_INFO_MAX_TOKENS", 1000)
+    info_timeout = getattr(settings, "OLLAMA_INFO_TIMEOUT_SEC", 120)
+
+    text = generate_text(
+        prompt,
+        system_instruction=(
+            f"{board} Class {class_num} tutor. JSON array `[...]` only, 4 items, clear notes."
+        ),
+        temperature=0.32,
+        max_output_tokens=max_tokens,
+        json_mode=True,
+        timeout=info_timeout,
+        num_ctx=1536,
+    )
+    if not text:
+        return []
+    try:
+        parsed = _parse_json_payload(text)
+        return blocks_from_llama_payload(parsed)[:5]
+    except Exception:
+        return []
 
 
 @api_view(["GET"])
@@ -23,57 +84,29 @@ def live_chapter_info(request):
     if not subject or not chapter:
         return Response({"error": "subject and chapter are required."}, status=400)
 
-    prompt = f"""Create study material for this chapter:
-- Class {class_num} ({board}) — write ONLY for Class {class_num} students
-- Subject: {subject}
-- Chapter {chapter_num}: {chapter}
+    cache_key = f"info:{class_num}:{board}:{subject}:{chapter_num}:{chapter}"
+    if request.query_params.get("refresh") != "1":
+        cached = cache_get(cache_key)
+        if isinstance(cached, list) and cached:
+            return Response(cached)
 
-All content must match Class {class_num} level. Do not include topics from higher classes.
-
-Return JSON array of content blocks. Each block:
-- content_type: one of ["explanation", "formula", "definition", "example", "summary", "key_point"]
-- title: string (max 120 chars)
-- body: markdown-friendly study text (detailed, accurate)
-- order: integer starting at 1
-
-The FIRST block must be a syllabus overview: name the chapter, class, board, subject.
-List 5-7 concrete subtopics. Include learning objectives and exam tips.
-
-Include at least ONE formula block and ONE definition block.
-Create at least 6 blocks total.
-Return ONLY valid JSON array."""
-
-    text = generate_text(
-        prompt,
-        system_instruction=(
-            f"You write curriculum-aligned Indian school study content for Class {class_num} ({board}). "
-            "JSON array only."
-        ),
-        temperature=0.45,
-        max_output_tokens=4000,
-        json_mode=True,
+    blocks = _generate_info_blocks(
+        class_num=class_num,
+        board=board,
+        subject=subject,
+        chapter=chapter,
+        chapter_num=chapter_num,
     )
 
-    blocks = []
-    if text:
-        try:
-            parsed = _parse_json_payload(text)
-            if isinstance(parsed, list):
-                blocks = parsed
-            elif isinstance(parsed, dict):
-                blocks = parsed.get("content_blocks") or parsed.get("blocks") or []
-        except Exception:
-            pass
-
-    if not blocks:
+    from_ollama = bool(blocks)
+    if not from_ollama:
         blocks = [
             {
                 "content_type": "explanation",
-                "title": f"{chapter}: syllabus overview & objectives",
+                "title": f"{chapter}: overview",
                 "body": (
                     f"**{chapter}** — Class {class_num} · {board} · {subject}\n\n"
-                    f"This unit covers «{chapter}» in {subject} for Class {class_num} ({board}). "
-                    "Start Ollama to get detailed AI-generated study material for this chapter."
+                    "Could not generate notes yet. Check Ollama is running and try again."
                 ),
                 "order": 1,
             }
@@ -81,8 +114,6 @@ Return ONLY valid JSON array."""
 
     result = []
     for idx, block in enumerate(blocks):
-        if not isinstance(block, dict):
-            continue
         result.append({
             "id": idx + 1,
             "content_type": str(block.get("content_type", "explanation")),
@@ -90,6 +121,9 @@ Return ONLY valid JSON array."""
             "body": str(block.get("body", "")),
             "order": int(block.get("order", idx + 1)),
         })
+
+    if from_ollama and result:
+        cache_set(cache_key, result)
 
     return Response(result)
 
@@ -111,13 +145,18 @@ def live_chapter_questions(request):
     if not subject or not chapter:
         return Response({"error": "subject and chapter are required."}, status=400)
 
-    topic = f"{chapter} ({subject}, Class {class_num} {board})"
+    q_cache_key = f"q:{class_num}:{board}:{subject}:{chapter}:{q_type}:{num}"
+    cached_q = cache_get(q_cache_key)
+    if isinstance(cached_q, list) and cached_q:
+        return Response(cached_q)
+
+    topic = f"{chapter} — {subject}"
     questions = generate_quiz_questions(
         grade=class_num,
         board=board,
         topic=topic,
         question_type=q_type or "mcq",
-        num_questions=min(num, 8),
+        num_questions=min(num, 5),
         difficulty="medium",
     )
 
@@ -134,5 +173,8 @@ def live_chapter_questions(request):
             "xp_reward": 15,
             "is_ai_generated": True,
         })
+
+    if result:
+        cache_set(q_cache_key, result)
 
     return Response(result)

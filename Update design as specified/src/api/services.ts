@@ -169,6 +169,7 @@ export interface MockTest {
   description: string
   class_level_name: string
   board_name: string
+  subject?: number
   subject_name?: string
   duration_minutes: number
   total_marks: number
