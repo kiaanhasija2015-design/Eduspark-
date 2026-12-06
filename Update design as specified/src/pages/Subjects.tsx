@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import type { Page } from '../App'
 import {
   contentService,
-  quizService,
   curriculumService,
   ContentBlock,
   Question,
@@ -38,240 +37,7 @@ interface SubjectItem {
   subsections?: { name: string; icon: string; desc: string }[]
 }
 
-const subjectsList: SubjectItem[] = [
-  {
-    name: 'Science',
-    icon: '🔬',
-    chapters: 16,
-    progress: 68,
-    color: '#06B6D4',
-    gradient: 'linear-gradient(135deg, #06B6D4, #0891B2)',
-    topics: ['Physics', 'Chemistry', 'Biology'],
-    subsections: [
-      { name: 'Physics', icon: '⚡', desc: 'Light, Electricity, Magnetism & Gravitation' },
-      { name: 'Chemistry', icon: '🧪', desc: 'Chemical Reactions, Acids, Bases & Carbon Compounds' },
-      { name: 'Biology', icon: '🧬', desc: 'Life Processes, Control & Coordination, Heredity' },
-    ],
-  },
-  {
-    name: 'Mathematics',
-    icon: '📐',
-    chapters: 15,
-    progress: 74,
-    color: '#3B82F6',
-    gradient: 'linear-gradient(135deg, #3B82F6, #1D4ED8)',
-    topics: ['Algebra', 'Geometry', 'Trigonometry', 'Statistics'],
-  },
-  {
-    name: 'Hindi',
-    icon: '🇮🇳',
-    chapters: 12,
-    progress: 52,
-    color: '#F59E0B',
-    gradient: 'linear-gradient(135deg, #F59E0B, #D97706)',
-    topics: ['Vyakaran', 'Kshitij', 'Kritika', 'Lekhan'],
-  },
-  {
-    name: 'English',
-    icon: '📖',
-    chapters: 14,
-    progress: 82,
-    color: '#8B5CF6',
-    gradient: 'linear-gradient(135deg, #8B5CF6, #6D28D9)',
-    topics: ['Literature', 'Grammar', 'Reading Comprehension', 'Creative Writing'],
-  },
-  {
-    name: 'History',
-    icon: '🏛️',
-    chapters: 8,
-    progress: 45,
-    color: '#EC4899',
-    gradient: 'linear-gradient(135deg, #EC4899, #BE185D)',
-    topics: ['Rise of Nationalism', 'Making of Global World', 'Print Culture'],
-  },
-  {
-    name: 'Geography',
-    icon: '🌍',
-    chapters: 7,
-    progress: 60,
-    color: '#10B981',
-    gradient: 'linear-gradient(135deg, #10B981, #047857)',
-    topics: ['Resources & Development', 'Water Resources', 'Agriculture', 'Minerals'],
-  },
-  {
-    name: 'Spanish',
-    icon: '🇪🇸',
-    chapters: 10,
-    progress: 30,
-    color: '#F97316',
-    gradient: 'linear-gradient(135deg, #F97316, #C2410C)',
-    topics: ['Vocabulary', 'Conjugations', 'Conversation', 'Culture'],
-  },
-  {
-    name: 'French',
-    icon: '🇫🇷',
-    chapters: 10,
-    progress: 25,
-    color: '#6366F1',
-    gradient: 'linear-gradient(135deg, #6366F1, #4338CA)',
-    topics: ['Entre Jeunes', 'Grammaire', 'Compréhension', 'Dialogue'],
-  },
-  {
-    name: 'Sanskrit',
-    icon: '🪷',
-    chapters: 8,
-    progress: 35,
-    color: '#EAB308',
-    gradient: 'linear-gradient(135deg, #EAB308, #A16207)',
-    topics: ['Shemushi', 'Vyakaranavithi', 'Subhashitani', 'Sandhi'],
-  },
-  {
-    name: 'German',
-    icon: '🇩🇪',
-    chapters: 10,
-    progress: 20,
-    color: '#14B8A6',
-    gradient: 'linear-gradient(135deg, #14B8A6, #0F766E)',
-    topics: ['Wir Grundstufe', 'Wortschatz', 'Grammatik', 'Leseverstehen'],
-  },
-]
-
-// Showcase chapters for Physics under Science
-const physicsChapters = [
-  { id: 1, title: 'Light – Reflection and Refraction', difficulty: 'Medium', time: '45 min', completed: true },
-  { id: 2, title: 'Electricity & Ohm\'s Law', difficulty: 'Hard', time: '50 min', completed: false },
-  { id: 3, title: 'Magnetic Effects of Electric Current', difficulty: 'Medium', time: '40 min', completed: false },
-]
-
-const chemistryChapters = [
-  { id: 4, title: 'Chemical Reactions and Equations', difficulty: 'Easy', time: '35 min', completed: true },
-  { id: 5, title: 'Acids, Bases and Salts', difficulty: 'Medium', time: '40 min', completed: false },
-  { id: 6, title: 'Carbon and its Compounds', difficulty: 'Hard', time: '55 min', completed: false },
-]
-
-const biologyChapters = [
-  { id: 7, title: 'Life Processes', difficulty: 'Hard', time: '60 min', completed: false },
-  { id: 8, title: 'Control and Coordination', difficulty: 'Medium', time: '45 min', completed: false },
-  { id: 9, title: 'Heredity and Evolution', difficulty: 'Medium', time: '40 min', completed: false },
-]
-
-const fallbackContentBlocks: ContentBlock[] = [
-  {
-    id: 1,
-    content_type: 'explanation',
-    title: 'Reflection of Light & Spherical Mirrors',
-    body: 'When light rays fall on a smooth, polished reflective surface, they bounce back into the same medium following the laws of reflection:\n\n1. The angle of incidence (i) equals the angle of reflection (r): ∠i = ∠r.\n2. The incident ray, the reflected ray, and the normal to the mirror at the point of incidence all lie in the same plane.\n\nSpherical mirrors are curved reflectors:\n• Concave Mirror: Reflecting surface curves inward. Converges parallel rays to a real focus.\n• Convex Mirror: Reflecting surface curves outward. Diverges parallel rays; has a virtual focus.',
-    order: 1,
-  },
-  {
-    id: 2,
-    content_type: 'formula',
-    title: 'Mirror Formula and Magnification Equations',
-    body: 'Mirror Formula:\n  1/f = 1/v + 1/u\n\nWhere:\n• f = Focal length (f = R/2)\n• v = Image distance from pole\n• u = Object distance from pole\n\nLinear Magnification:\n  m = h\'/h = -v/u\n\nNew Cartesian Sign Convention:\n• Distances measured against the direction of incident light are negative.\n• Distances measured in the direction of incident light are positive.\n• Heights above the principal axis are taken as positive (+).',
-    order: 2,
-  },
-  {
-    id: 3,
-    content_type: 'definition',
-    title: 'Snell\'s Law of Refraction & Refractive Index',
-    body: 'Refractive Index (n):\nThe ratio of the speed of light in vacuum (c) to the speed of light in the optical medium (v):\n  n = c / v\n\nSnell\'s Law:\nFor a given pair of media, the ratio of the sine of the angle of incidence to the sine of the angle of refraction is constant:\n  sin(i) / sin(r) = n₂ / n₁',
-    order: 3,
-  },
-  {
-    id: 4,
-    content_type: 'diagram',
-    title: 'Ray Diagram: Concave Mirror (Object between C and F)',
-    body: 'When the object is placed between Center of Curvature (C) and Principal Focus (F):\n\nRay 1: Parallel to principal axis passes through F after reflection.\nRay 2: Passing through F reflects parallel to principal axis.\n\nResulting Image:\n• Position: Beyond Center of Curvature (C)\n• Nature: Real and Inverted\n• Size: Magnified (enlarged)',
-    order: 4,
-  },
-  {
-    id: 5,
-    content_type: 'example',
-    title: 'Real-Life Application: Automotive Rear-View Mirrors & Headlights',
-    body: '1. Convex mirrors as rear-view mirrors:\nConvex mirrors provide a much wider field of view because they curve outward, and they always form an erect (upright) image, enabling drivers to see large traffic zones behind them.\n\n2. Concave mirrors in vehicle headlights & searchlights:\nThe bulb is placed precisely at the focus (F) of the concave mirror. The reflected rays emerge as a powerful, parallel beam of light traveling long distances.',
-    order: 5,
-  },
-  {
-    id: 6,
-    content_type: 'summary',
-    title: 'Quick Chapter Recap & High-Yield Summary',
-    body: '• Power of a Lens: P = 1 / f (in meters), measured in Dioptres (D).\n• Convex lens has positive power (+D), concave lens has negative power (-D).\n• Lens Formula: 1/f = 1/v - 1/u, magnification m = v/u.\n• Total internal reflection occurs when angle of incidence exceeds critical angle in a denser medium.',
-    order: 6,
-  },
-]
-
-const fallbackQuestions: Question[] = [
-  {
-    id: 101,
-    question_type: 'mcq',
-    difficulty: 'easy',
-    text: 'An object is placed at a distance of 0.25 m in front of a plane mirror. The distance between the object and image will be:',
-    options: ['0.25 m', '1.0 m', '0.5 m', '0.125 m'],
-    correct_answer: '0.5 m',
-    explanation: 'Object distance equals image distance (0.25 m behind mirror). Total distance = 0.25 + 0.25 = 0.5 m.',
-    xp_reward: 10,
-  },
-  {
-    id: 102,
-    question_type: 'mcq',
-    difficulty: 'medium',
-    text: 'A concave mirror produces 3 times magnified real image of an object placed at 10 cm in front of it. Where is the image located?',
-    options: ['-30 cm', '+30 cm', '-20 cm', '+20 cm'],
-    correct_answer: '-30 cm',
-    explanation: 'Given m = -3, u = -10 cm. Since m = -v/u => -3 = -v/(-10) => v = -30 cm.',
-    xp_reward: 15,
-  },
-  {
-    id: 103,
-    question_type: 'fill_blank',
-    difficulty: 'easy',
-    text: 'The SI unit of power of a lens is __________.',
-    options: [],
-    correct_answer: 'dioptre',
-    explanation: 'Power of a lens is measured in Dioptres (D), defined as 1 m^-1.',
-    xp_reward: 10,
-  },
-  {
-    id: 104,
-    question_type: 'assertion_reason',
-    difficulty: 'hard',
-    text: 'Assertion (A): The center of curvature of a concave mirror lies in front of it.\nReason (R): The reflecting surface of a concave mirror is curved inwards.',
-    options: [
-      'Both A and R are true and R is the correct explanation of A',
-      'Both A and R are true but R is not the correct explanation of A',
-      'A is true but R is false',
-      'A is false but R is true',
-    ],
-    correct_answer: 'Both A and R are true and R is the correct explanation of A',
-    explanation: 'Because a concave mirror curves inwards towards the sphere\'s center, its center of curvature lies in front.',
-    xp_reward: 20,
-  },
-  {
-    id: 105,
-    question_type: 'hots',
-    difficulty: 'hard',
-    text: 'Why do stars twinkle while planets do not twinkle when observed through the Earth\'s atmosphere?',
-    options: [
-      'Stars are point-sized sources of light affected by atmospheric refraction fluctuations',
-      'Planets produce their own changing light patterns',
-      'Planets have thicker ozone layers',
-      'Atmospheric layers absorb light only from planets',
-    ],
-    correct_answer: 'Stars are point-sized sources of light affected by atmospheric refraction fluctuations',
-    explanation: 'Stars are point sources far away, so turbulence causes flickering. Closer planets act as extended disks, averaging out fluctuations.',
-    xp_reward: 25,
-  },
-  {
-    id: 106,
-    question_type: 'numerical',
-    difficulty: 'hard',
-    text: 'A convex lens has a focal length of 20 cm. At what distance should an object be placed from the lens so that it forms a real image at 40 cm on the other side? (Enter distance in cm, e.g. 40)',
-    options: [],
-    correct_answer: '40',
-    explanation: 'Using lens formula 1/f = 1/v - 1/u: 1/20 = 1/40 - 1/u => 1/u = 1/40 - 1/20 = -1/40 => u = -40 cm.',
-    xp_reward: 25,
-  },
-]
+/** No hardcoded subject or chapter lists — everything from Ollama / catalog. */
 
 export default function Subjects({ navigate, selectedClass, selectedBoard, profile }: Props) {
   const [activeSubject, setActiveSubject] = useState<string | null>(null)
@@ -301,6 +67,10 @@ export default function Subjects({ navigate, selectedClass, selectedBoard, profi
   const [sectionToggleLoading, setSectionToggleLoading] = useState(false)
   const [chapterSidebarFilter, setChapterSidebarFilter] = useState<'all' | 'open' | 'done'>('all')
 
+  const classNum = profile?.class_number ?? selectedClass
+  const boardCode = profile?.board_code ?? selectedBoard
+  const streamHint = profile?.stream ?? ''
+
   const tabToSection = (tab: typeof activeTab): ChapterSectionKey =>
     tab === 'Information' ? 'information' : 'questionnaire'
 
@@ -308,7 +78,7 @@ export default function Subjects({ navigate, selectedClass, selectedBoard, profi
     (s) => canonicalSubjectName(s.name) === canonicalSubjectName(activeSubject || ''),
   )
 
-  const isRealChapterId = (id: number) => id > 0 && id < 9000
+  const isRealChapterId = (_id: number) => true
 
   const isSectionDone = (chapterId: number | null, section: ChapterSectionKey) =>
     !!(chapterId && sectionMarks[chapterId]?.[section])
@@ -318,93 +88,38 @@ export default function Subjects({ navigate, selectedClass, selectedBoard, profi
     return !!(s?.information && s?.questionnaire)
   }
 
-  const loadSubjectSectionMarks = (subjectId: number) => {
-    contentService
-      .getSubjectChapterSectionsProgress(subjectId)
-      .then((data) => {
-        const next: Record<number, Partial<Record<ChapterSectionKey, boolean>>> = {}
-        for (const row of data.chapters) {
-          next[row.chapter_id] = { ...row.sections }
-        }
-        setSectionMarks((prev) => ({ ...prev, ...next }))
-      })
-      .catch(() => {})
-  }
+  const loadSubjectSectionMarks = (_subjectId: number) => { /* no DB */ }
 
   const toggleCurrentTabDone = async () => {
-    if (!activeChapterId || !isRealChapterId(activeChapterId)) return
+    if (!activeChapterId) return
     const section = tabToSection(activeTab)
     const next = !isSectionDone(activeChapterId, section)
     setSectionToggleLoading(true)
-    try {
-      const res = await contentService.setChapterSectionDone(activeChapterId, section, next)
-      setSectionMarks((prev) => ({
-        ...prev,
-        [activeChapterId]: {
-          ...(prev[activeChapterId] || {}),
-          [section]: next,
-        },
-      }))
-      if (activeDbSubject?.id) {
-        loadSubjectSectionMarks(activeDbSubject.id)
-        curriculumService.getMyCurriculum().then((data) => setDbSubjects(data.subjects)).catch(() => {})
-      }
-    } finally {
-      setSectionToggleLoading(false)
-    }
+    setSectionMarks((prev) => ({
+      ...prev,
+      [activeChapterId]: {
+        ...(prev[activeChapterId] || {}),
+        [section]: next,
+      },
+    }))
+    setSectionToggleLoading(false)
   }
 
+  /* Load subjects from catalog via live endpoint (no DB) */
   useEffect(() => {
     let cancelled = false
     curriculumService
-      .getMyCurriculum()
+      .getLiveSubjects(classNum, boardCode, streamHint)
       .then((data) => {
         if (!cancelled) setDbSubjects(data.subjects || [])
       })
       .catch(() => {
         if (!cancelled) setDbSubjects([])
       })
-    return () => {
-      cancelled = true
-    }
-  }, [
-    selectedClass,
-    selectedBoard,
-    profile?.class_number,
-    profile?.board_code,
-    profile?.stream,
-  ])
+    return () => { cancelled = true }
+  }, [classNum, boardCode, streamHint])
 
-  const fallbackChaptersForSubject = (subjectName: string): ApiChapter[] => {
-    const toChapter = (rows: { id: number; title: string }[], offset = 0): ApiChapter[] =>
-      rows.map((row, index) => ({
-        id: row.id,
-        title: row.title,
-        description: '',
-        chapter_number: offset + index + 1,
-        difficulty: 'medium',
-        estimated_time_minutes: 40,
-      }))
-
-    if (subjectName === 'Science') {
-      if (activeSubsection === 'Chemistry') return toChapter(chemistryChapters, 0)
-      if (activeSubsection === 'Biology') return toChapter(biologyChapters, 0)
-      return toChapter(physicsChapters, 0)
-    }
-    const mock = subjectsList.find((s) => s.name === subjectName)
-    if (mock?.topics?.length) {
-      return mock.topics.map((title, index) => ({
-        id: 9000 + index,
-        title,
-        description: '',
-        chapter_number: index + 1,
-        difficulty: 'medium',
-        estimated_time_minutes: 30,
-      }))
-    }
-    return []
-  }
-
+  /* Load chapter titles from Ollama (no DB) */
   useEffect(() => {
     if (!activeSubject) {
       setChapterTopics([])
@@ -412,9 +127,6 @@ export default function Subjects({ navigate, selectedClass, selectedBoard, profi
       return
     }
 
-    const row = dbSubjects.find(
-      (s) => canonicalSubjectName(s.name) === canonicalSubjectName(activeSubject),
-    )
     let cancelled = false
     setTopicsLoading(true)
 
@@ -430,39 +142,21 @@ export default function Subjects({ navigate, selectedClass, selectedBoard, profi
       setTopicsLoading(false)
     }
 
-    if (!row?.id) {
-      applyTopics(fallbackChaptersForSubject(activeSubject))
-      return () => { cancelled = true }
-    }
-
     curriculumService
-      .getChaptersForSubject(row.id)
+      .getLiveChapters(classNum, boardCode, activeSubject, streamHint)
       .then((chapters) => {
-        let list = chapters
-        if (activeSubject === 'Science' && chapters.some((c) => c.subsection_name)) {
-          const filtered = chapters.filter(
-            (c) => !c.subsection_name || c.subsection_name === activeSubsection,
-          )
-          if (filtered.length) list = filtered
-        }
-        if (list.length === 0) {
-          applyTopics(fallbackChaptersForSubject(activeSubject))
-        } else {
-          applyTopics(list)
-        }
+        const list = Array.isArray(chapters) ? chapters : []
+        applyTopics(list)
       })
       .catch(() => {
-        applyTopics(fallbackChaptersForSubject(activeSubject))
+        applyTopics([])
       })
 
     return () => { cancelled = true }
-  }, [activeSubject, activeSubsection, dbSubjects])
+  }, [activeSubject, activeSubsection, classNum, boardCode, streamHint])
 
   const resolveSubject = (name: string): SubjectItem => {
-    const canon = canonicalSubjectName(name)
-    const mock = subjectsList.find((s) => canonicalSubjectName(s.name) === canon)
-    if (mock) return mock
-    const row = dbSubjects.find((s) => canonicalSubjectName(s.name) === canon)
+    const row = dbSubjects.find((s) => canonicalSubjectName(s.name) === canonicalSubjectName(name))
     if (row) {
       return {
         name: row.name,
@@ -474,28 +168,22 @@ export default function Subjects({ navigate, selectedClass, selectedBoard, profi
         topics: [],
       }
     }
-    return subjectsList[0]
+    return { name, icon: '📘', chapters: 10, progress: 0, color: '#6366F1', gradient: 'linear-gradient(135deg, #6366F1, #4338CA)', topics: [] }
   }
 
-  const gridSubjects: SubjectItem[] = dbSubjects.length
-    ? dbSubjects.map((row) => ({
-        name: row.name,
-        icon: row.icon,
-        chapters: row.total_chapters,
-        progress: row.progress_percentage ?? 0,
-        color: row.color,
-        gradient: row.gradient,
-        topics: [],
-      }))
-    : subjectsList
+  const gridSubjects: SubjectItem[] = dbSubjects.map((row) => ({
+    name: row.name,
+    icon: row.icon,
+    chapters: row.total_chapters,
+    progress: row.progress_percentage ?? 0,
+    color: row.color,
+    gradient: row.gradient,
+    topics: [],
+  }))
 
+  /* Load chapter content from Ollama (no DB) */
   useEffect(() => {
-    if (!activeDbSubject?.id) return
-    loadSubjectSectionMarks(activeDbSubject.id)
-  }, [activeSubject, activeDbSubject?.id])
-
-  useEffect(() => {
-    if (!activeChapterId || !isRealChapterId(activeChapterId)) {
+    if (!activeChapterId || !selectedTopic || !activeSubject) {
       setContentBlocks([])
       return
     }
@@ -503,42 +191,38 @@ export default function Subjects({ navigate, selectedClass, selectedBoard, profi
     setContentBlocks([])
     setChapterContentLoading(true)
 
-    const load = () =>
-      contentService.getChapterInfo(activeChapterId).then((info) => {
-        if (cancelled) return false
-        const blocks = Array.isArray(info) ? info : []
-        setContentBlocks(blocks)
-        return blocks.length > 0
-      }).catch(() => {
-        if (!cancelled) setContentBlocks([])
-        return false
-      })
+    const chapterNum = chapterTopics.find((c) => c.id === activeChapterId)?.chapter_number ?? 1
 
-    load()
-      .then((hasInfo) => {
-        if (cancelled || hasInfo) return
-        window.setTimeout(() => {
-          if (!cancelled) void load()
-        }, 2500)
+    contentService
+      .getLiveChapterInfo(classNum, boardCode, activeSubject, selectedTopic, chapterNum)
+      .then((info) => {
+        if (cancelled) return
+        setContentBlocks(Array.isArray(info) ? info : [])
+      })
+      .catch(() => {
+        if (!cancelled) setContentBlocks([])
       })
       .finally(() => {
         if (!cancelled) setChapterContentLoading(false)
       })
 
-    return () => {
-      cancelled = true
-    }
-  }, [activeChapterId])
+    return () => { cancelled = true }
+  }, [activeChapterId, selectedTopic, activeSubject, classNum, boardCode, chapterTopics])
 
   const filterQuestionsByType = (rows: Question[]) => {
     if (selectedQType === 'all') return rows
     return rows.filter((q) => q.question_type === selectedQType)
   }
 
-  const loadChapterQuestions = async (chapterId: number) => {
+  /* Load questions from Ollama (no DB) */
+  const loadChapterQuestions = async () => {
+    if (!selectedTopic || !activeSubject) return
     setQuestionsLoading(true)
     try {
-      const rows = await quizService.getImportantQuestions(chapterId)
+      const rows = await contentService.getLiveChapterQuestions(
+        classNum, boardCode, activeSubject, selectedTopic,
+        selectedQType === 'all' ? undefined : selectedQType, 5,
+      )
       const list = filterQuestionsByType(Array.isArray(rows) ? rows : [])
       setQuestionList(list)
       setQuizAnswers({})
@@ -551,44 +235,32 @@ export default function Subjects({ navigate, selectedClass, selectedBoard, profi
   }
 
   useEffect(() => {
-    if (!activeChapterId || !isRealChapterId(activeChapterId)) {
+    if (!selectedTopic || !activeSubject) {
       setQuestionList([])
       return
     }
-    void loadChapterQuestions(activeChapterId)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when chapter or type filter changes
-  }, [activeChapterId, selectedQType])
+    void loadChapterQuestions()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeChapterId, selectedQType, selectedTopic, activeSubject])
 
   const handleGenerateQuestions = async (e: React.FormEvent) => {
     e.preventDefault()
-    const chapterId =
-      activeChapterId && isRealChapterId(activeChapterId) ? activeChapterId : undefined
-    if (!selectedTopic && !chapterId) return
+    if (!selectedTopic && !activeSubject) return
 
     setIsGenerating(true)
     try {
-      const questions = await quizService.generateAIQuiz({
-        grade: selectedClass,
-        board: selectedBoard,
-        topic: selectedTopic,
-        subject: activeSubject || undefined,
-        chapter_id: chapterId,
-        force_ai: false,
-        question_type: selectedQType === 'all' ? 'all' : selectedQType,
-        num_questions: 5,
-      })
-      const list = filterQuestionsByType(Array.isArray(questions) ? questions : [])
+      const rows = await contentService.getLiveChapterQuestions(
+        classNum, boardCode, activeSubject || '', selectedTopic,
+        selectedQType === 'all' ? undefined : selectedQType, 5,
+      )
+      const list = filterQuestionsByType(Array.isArray(rows) ? rows : [])
       if (list.length > 0) {
         setQuestionList(list)
-      } else if (chapterId) {
-        await loadChapterQuestions(chapterId)
+      } else {
+        await loadChapterQuestions()
       }
     } catch {
-      if (chapterId) {
-        await loadChapterQuestions(chapterId)
-      } else {
-        setQuestionList([])
-      }
+      await loadChapterQuestions()
     } finally {
       setIsGenerating(false)
       setQuizAnswers({})

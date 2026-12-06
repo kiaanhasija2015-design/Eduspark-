@@ -1,11 +1,14 @@
 """URL patterns for content endpoints."""
 
 from django.urls import path
-from . import views
+from . import views, live_views
 
 urlpatterns = [
     path("chapters/<int:chapter_id>/info/", views.chapter_info, name="chapter-info"),
     path("chapters/<int:chapter_id>/resources/", views.chapter_resources, name="chapter-resources"),
+    # DB-free live endpoints (Ollama-only)
+    path("live/info/", live_views.live_chapter_info, name="live-chapter-info"),
+    path("live/questions/", live_views.live_chapter_questions, name="live-chapter-questions"),
     path("notes/save/", views.save_note, name="save-note"),
     path("notes/saved/", views.SavedNotesListView.as_view(), name="saved-notes"),
     path("notes/<int:note_id>/", views.delete_note, name="delete-note"),

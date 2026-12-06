@@ -234,6 +234,18 @@ export const curriculumService = {
     api.get<Chapter[]>(`/curriculum/subjects/${subjectId}/chapters/`),
   getChapterDetail: (chapterId: number) =>
     api.get<Chapter>(`/curriculum/chapters/${chapterId}/`),
+  /** DB-free: subjects from catalog, no DB */
+  getLiveSubjects: (classNum: number, board: string, stream?: string) => {
+    const qs = new URLSearchParams({ class_num: String(classNum), board, ...(stream ? { stream } : {}) })
+    return api.get<{ class_num: number; board: string; stream: string; subjects: Subject[] }>(
+      `/curriculum/live/subjects/?${qs}`,
+    )
+  },
+  /** DB-free: chapter titles from Ollama, no DB */
+  getLiveChapters: (classNum: number, board: string, subject: string, stream?: string) => {
+    const qs = new URLSearchParams({ class_num: String(classNum), board, subject, ...(stream ? { stream } : {}) })
+    return api.get<Chapter[]>(`/curriculum/live/chapters/?${qs}`)
+  },
 }
 
 export const contentService = {
@@ -241,6 +253,16 @@ export const contentService = {
     api.get<ContentBlock[]>(`/content/chapters/${chapterId}/info/`),
   getChapterResources: (chapterId: number) =>
     api.get<Resource[]>(`/content/chapters/${chapterId}/resources/`),
+  /** DB-free: chapter info blocks from Ollama, no DB */
+  getLiveChapterInfo: (classNum: number, board: string, subject: string, chapter: string, chapterNum?: number) => {
+    const qs = new URLSearchParams({ class_num: String(classNum), board, subject, chapter, ...(chapterNum != null ? { chapter_num: String(chapterNum) } : {}) })
+    return api.get<ContentBlock[]>(`/content/live/info/?${qs}`)
+  },
+  /** DB-free: chapter questions from Ollama, no DB */
+  getLiveChapterQuestions: (classNum: number, board: string, subject: string, chapter: string, questionType?: string, num?: number) => {
+    const qs = new URLSearchParams({ class_num: String(classNum), board, subject, chapter, ...(questionType ? { question_type: questionType } : {}), ...(num ? { num: String(num) } : {}) })
+    return api.get<Question[]>(`/content/live/questions/?${qs}`)
+  },
   getSavedNotes: () => api.get<SavedNote[]>('/content/notes/saved/'),
   saveNote: (data: { title: string; content: string; chapter_id?: number }) =>
     api.post<SavedNote>('/content/notes/save/', data),
