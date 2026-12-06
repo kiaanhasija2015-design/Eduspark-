@@ -20,39 +20,12 @@ const FORMAT_LABEL: Record<NoteSaveFormat, string> = {
   word: 'Document',
 }
 
-const defaultNotes: SavedNote[] = [
-  {
-    id: 1,
-    title: 'Key formulas for Light (Mirror & Lens)',
-    content:
-      'Mirror Formula: 1/f = 1/v + 1/u, Magnification m = -v/u = h\'/h\nLens Formula: 1/f = 1/v - 1/u, Magnification m = v/u\nPower: P = 1/f (in meters), convex lens has positive power (+D), concave has negative (-D).',
-    is_ai_generated: false,
-    updated_at: '2025-02-20T10:30:00Z',
-  },
-  {
-    id: 2,
-    title: 'Newton\'s Three Laws Quick Reference',
-    content:
-      '1st Law: Law of Inertia (objects resist change in motion).\n2nd Law: F = dp/dt = ma (Force is rate of change of momentum).\n3rd Law: Action = -Reaction (forces always occur in matched pairs).',
-    is_ai_generated: true,
-    updated_at: '2025-02-19T14:15:00Z',
-  },
-  {
-    id: 3,
-    title: 'Chemical Reactions: Color Changes to Remember',
-    content:
-      '• Fe + CuSO4 (blue) -> FeSO4 (light green) + Cu (brown deposit)\n• Pb(NO3)2 + 2KI -> PbI2 (yellow ppt) + 2KNO3\n• Electrolysis of water: H2 : O2 volume ratio is 2 : 1',
-    is_ai_generated: false,
-    updated_at: '2025-02-18T09:00:00Z',
-  },
-]
-
 function isStoredNote(note: NoteCard): note is StoredStudyNote {
   return note.format === 'presentation' || note.format === 'excel' || note.format === 'word'
 }
 
 export default function SavedNotes({ navigate, userId }: Props) {
-  const [notes, setNotes] = useState<NoteCard[]>(defaultNotes)
+  const [notes, setNotes] = useState<NoteCard[]>([])
   const [search, setSearch] = useState('')
   const [showModal, setShowModal] = useState(false)
   const [newTitle, setNewTitle] = useState('')
@@ -63,21 +36,20 @@ export default function SavedNotes({ navigate, userId }: Props) {
 
   useEffect(() => {
     const local = loadLocalNotes(userId)
-    setNotes(local.length > 0 ? local : defaultNotes)
+    setNotes(local)
     let cancelled = false
     contentService
       .getSavedNotes()
       .then((data) => {
-        if (cancelled || !Array.isArray(data) || data.length === 0) return
+        if (cancelled || !Array.isArray(data)) return
         const stored = loadLocalNotes(userId)
         const remote = data.filter(
           (note) => !stored.some((item) => item.title === note.title && item.content === note.content),
         )
-        const merged = [...stored, ...remote]
-        if (merged.length > 0) setNotes(merged)
+        setNotes([...stored, ...remote])
       })
       .catch(() => {
-        // Local notes stay available when the server cannot be reached.
+        // Local notes only when the server cannot be reached.
       })
     return () => { cancelled = true }
   }, [userId])
@@ -103,12 +75,7 @@ export default function SavedNotes({ navigate, userId }: Props) {
       downloadNoteFile(saveAs, title, content, fileName)
       const stored = [newNoteObj, ...loadLocalNotes(userId).filter((note) => note.id !== newNoteObj.id)]
       saveLocalNotes(userId, stored)
-      setNotes((current) => [
-        newNoteObj,
-        ...current.filter(
-          (note) => !defaultNotes.some((sample) => sample.id === note.id && sample.title === note.title),
-        ),
-      ])
+      setNotes((current) => [newNoteObj, ...current.filter((note) => note.id !== newNoteObj.id)])
       setShowModal(false)
       setNewTitle('')
       setNewContent('')

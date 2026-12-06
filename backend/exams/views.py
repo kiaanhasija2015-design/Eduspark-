@@ -104,7 +104,10 @@ def mock_test_list(request):
         else:
             qs = qs.filter(class_level_id=class_level_id)
     if board_id:
-        qs = qs.filter(board_id=board_id)
+        if str(board_id).isdigit():
+            qs = qs.filter(board_id=int(board_id))
+        else:
+            qs = qs.filter(board__name__iexact=board_id.strip())
     if subject_id:
         qs = qs.filter(subject_id=subject_id)
 
@@ -291,7 +294,10 @@ def sample_paper_list(request):
         else:
             qs = qs.filter(class_level_id=class_level_id)
     if board_id:
-        qs = qs.filter(board_id=board_id)
+        if str(board_id).isdigit():
+            qs = qs.filter(board_id=int(board_id))
+        else:
+            qs = qs.filter(board__name__iexact=board_id.strip())
     if subject_id:
         qs = qs.filter(subject_id=subject_id)
     if year:

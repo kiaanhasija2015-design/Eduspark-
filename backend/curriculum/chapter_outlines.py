@@ -263,14 +263,40 @@ OUTLINES_BY_TYPE: dict[str, list[str]] = {
 }
 
 
-def chapter_titles_for(subject: SubjectTemplate, count: int) -> list[str]:
+def chapter_titles_for(
+    subject: SubjectTemplate, count: int, *, class_number: int = 0
+) -> list[str]:
+    """Return fallback chapter titles.
+
+    When *class_number* is provided the static list is only used if it
+    looks appropriate for that grade; otherwise generic numbered titles
+    are returned so that Ollama can re-seed them later with correct data.
+    """
     pool = OUTLINES_BY_NAME.get(subject.name)
     if not pool:
         pool = OUTLINES_BY_TYPE.get(subject.subject_type, [])
+
+    if class_number and pool and subject.name == "Mathematics":
+        _SENIOR_ONLY = {
+            "sets", "relations and functions", "trigonometric functions",
+            "principle of mathematical induction",
+            "complex numbers and quadratic equations", "linear inequalities",
+            "permutations and combinations", "binomial theorem",
+            "sequences and series", "conic sections",
+            "introduction to three dimensional geometry",
+            "limits and derivatives",
+        }
+        if class_number <= 10 and any(
+            t.strip().lower() in _SENIOR_ONLY for t in pool
+        ):
+            return [
+                f"{subject.name} — Unit {i + 1}" for i in range(count)
+            ]
+
     titles: list[str] = []
     for i in range(count):
         if i < len(pool):
             titles.append(pool[i])
         else:
-            titles.append(f"{subject.name} — Advanced Topic {i + 1}")
+            titles.append(f"{subject.name} — Unit {i + 1}")
     return titles

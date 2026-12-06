@@ -44,8 +44,6 @@ const suggestedPrompts = [
   '🔭 Explain the solar system',
 ]
 
-const pinnedTopics = ['Quadratic Equations', 'Newton\'s Laws', 'World War II', 'Photosynthesis']
-
 export default function AITutor({ navigate: _navigate, userName }: Props) {
   const firstName = userName.trim().split(/\s+/)[0] || 'there'
   const initial = firstName.charAt(0).toUpperCase() || 'E'
@@ -185,18 +183,6 @@ export default function AITutor({ navigate: _navigate, userName }: Props) {
 
           <div style={{ flex: 1, overflow: 'auto', padding: '16px' }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-subtle)', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10 }}>
-              📌 Pinned Topics
-            </div>
-            {pinnedTopics.map((t, i) => (
-              <button key={i} onClick={() => sendMessage(`Explain ${t}`)} style={{
-                display: 'block', width: '100%', background: 'rgba(79,70,229,0.05)',
-                border: '1px solid rgba(79,70,229,0.1)', borderRadius: 10, padding: '8px 12px',
-                fontFamily: 'Poppins, sans-serif', fontSize: 13, fontWeight: 500, color: 'var(--primary)',
-                cursor: 'pointer', textAlign: 'left', marginBottom: 8,
-              }}>{t}</button>
-            ))}
-
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-subtle)', letterSpacing: 1.5, textTransform: 'uppercase', margin: '20px 0 10px' }}>
               Your chats
             </div>
             {loadingList && (

@@ -9,7 +9,7 @@ from django.utils import timezone
 from accounts.models import StudentProfile
 from curriculum.models import ClassLevel, Board, ClassBoard, Subject, SubjectSubsection, Chapter
 from curriculum.population import populate_curriculum
-from content.models import ContentBlock, Resource, SavedNote, UserProgress
+from content.models import ContentBlock, Resource, UserProgress
 from quiz.models import Question, DailyChallenge
 from rewards.models import Badge
 from exams.models import MockTest, SamplePaper
@@ -197,17 +197,6 @@ class Command(BaseCommand):
         from content.chapter_seed import seed_chapter_content
 
         seed_chapter_content(light_chap, force=True)
-
-        # Saved notes for demo user
-        SavedNote.objects.get_or_create(
-            user=student_user,
-            chapter=light_chap,
-            title="Key formulas for Light (Mirror & Lens)",
-            defaults={
-                "content": "Mirror: 1/f = 1/v + 1/u, m = -v/u\nLens: 1/f = 1/v - 1/u, m = v/u\nPower: P = 1/f (in meters), convex lens has positive power (+D), concave has negative (-D).",
-                "is_ai_generated": False,
-            },
-        )
 
         UserProgress.objects.get_or_create(
             user=student_user,

@@ -35,11 +35,38 @@ from .serializers import (
 )
 
 
+def _try_rename_placeholder_chapter(chapter) -> None:
+    """If a chapter still has a generic placeholder title, try Ollama to fix it."""
+    import re
+    if not re.match(r"^.+ — Unit \d+$", chapter.title):
+        return
+    try:
+        from content.chapter_llama import generate_subject_chapter_titles
+        subject = chapter.subject
+        cb = subject.class_board
+        titles = generate_subject_chapter_titles(
+            subject_name=subject.name,
+            board_name=cb.board.name,
+            class_num=cb.class_level.number,
+            count=subject.total_chapters or 10,
+        )
+        idx = chapter.chapter_number - 1
+        if titles and 0 <= idx < len(titles):
+            chapter.title = titles[idx]
+            chapter.save(update_fields=["title"])
+    except Exception:
+        pass
+
+
 def _ensure_chapter_seeded(chapter_id: int) -> None:
     try:
-        chapter = Chapter.objects.get(pk=chapter_id, is_active=True)
+        chapter = Chapter.objects.select_related(
+            "subject__class_board__class_level",
+            "subject__class_board__board",
+        ).get(pk=chapter_id, is_active=True)
     except Chapter.DoesNotExist:
         return
+    _try_rename_placeholder_chapter(chapter)
     stale = content_is_placeholder(
         list(ContentBlock.objects.filter(chapter=chapter).order_by("order", "id")[:8])
     )

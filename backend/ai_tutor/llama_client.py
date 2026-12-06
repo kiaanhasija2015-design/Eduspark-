@@ -276,8 +276,10 @@ def generate_quiz_questions(grade, board, topic, question_type="mcq", num_questi
     quiz_timeout = getattr(settings, "OLLAMA_QUIZ_TIMEOUT_SEC", 28)
 
     prompt = (
-        f'Class {grade} {board}. Topic: "{topic}". '
-        f'Create {num_questions} {difficulty} {q_label} question(s) for Indian school syllabus.\n'
+        f'You are creating questions for CLASS {grade} ({board} board) students ONLY.\n'
+        f'Topic: "{topic}". '
+        f'Create {num_questions} {difficulty} {q_label} question(s) appropriate for Class {grade} Indian school syllabus.\n'
+        f'Questions must match Class {grade} difficulty — not higher or lower classes.\n'
         'Return JSON only: {"questions":[{"text":"...","options":["..","..","..",".."],'
         '"correct_answer":0,"explanation":"short"}]}\n'
         "correct_answer = 0-based index. Plain exam English; no class/board/chapter labels in text."
@@ -286,7 +288,7 @@ def generate_quiz_questions(grade, board, topic, question_type="mcq", num_questi
     try:
         text = generate_text(
             prompt,
-            system_instruction="Curriculum quiz writer. JSON only.",
+            system_instruction=f"Curriculum quiz writer for Class {grade} ({board}). JSON only.",
             temperature=0.35,
             max_output_tokens=max_tokens,
             json_mode=True,
@@ -344,11 +346,14 @@ def generate_quiz_questions(grade, board, topic, question_type="mcq", num_questi
 
 def generate_revision_notes(grade, board, subject, topic):
     """Generate revision notes for a topic with the local Llama model."""
-    prompt = f"""Generate concise revision notes for Class {grade} ({board} board), Subject: {subject}, Topic: "{topic}".
+    prompt = f"""Generate concise revision notes for CLASS {grade} ({board} board) students ONLY.
+Subject: {subject}. Topic: "{topic}".
+
+All content must be appropriate for Class {grade} level — do not include topics from higher classes.
 
 Include:
-1. Key concepts and definitions
-2. Important formulas (if applicable)
+1. Key concepts and definitions (Class {grade} level)
+2. Important formulas (if applicable for Class {grade})
 3. Key points to remember
 4. Common mistakes to avoid
 5. Quick summary
@@ -357,7 +362,7 @@ Format using markdown with headers, bullet points, and bold text for key terms."
 
     text = generate_text(
         prompt,
-        system_instruction="You are an expert teacher creating revision notes for Indian school students. Be concise, accurate, and exam-focused.",
+        system_instruction=f"You are an expert teacher creating revision notes for Class {grade} ({board}) Indian school students. Be concise, accurate, and exam-focused. Only cover Class {grade} syllabus.",
         temperature=0.5,
         max_output_tokens=3000,
     )

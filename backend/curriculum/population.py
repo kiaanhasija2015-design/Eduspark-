@@ -125,7 +125,9 @@ def populate_curriculum(stdout=None, placeholder_chapters: int = 10) -> dict:
                     stream_hint=stream,
                 )
                 if len(titles) < chapters_to_make:
-                    fallback = chapter_titles_for(tpl, chapters_to_make)
+                    fallback = chapter_titles_for(
+                        tpl, chapters_to_make, class_number=class_num
+                    )
                     titles = (titles + fallback)[0:chapters_to_make]
                 for num, title in enumerate(titles, start=1):
                     _, created = Chapter.objects.update_or_create(

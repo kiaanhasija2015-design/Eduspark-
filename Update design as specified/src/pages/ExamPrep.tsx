@@ -142,12 +142,13 @@ export default function ExamPrep({ navigate, selectedClass = 10, selectedBoard =
     examService
       .getSamplePapers({
         class_level: profile?.class_number ?? selectedClass,
-      })
+        board: profile?.board_code ?? boardParam,
+      } as any)
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) setSamplePapers(data)
       })
       .catch(() => {})
-  }, [loadExamSetup, profile?.class_number, selectedClass])
+  }, [boardParam, loadExamSetup, profile?.board_code, profile?.class_number, selectedClass])
 
   useEffect(() => {
     if (selectedSubjectId) loadMockTestsForSubject(selectedSubjectId)
