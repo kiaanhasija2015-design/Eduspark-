@@ -19,51 +19,46 @@ def _generate_info_blocks(
     chapter: str,
     chapter_num: str,
 ) -> list[dict]:
-    """Compact but useful study notes (4 blocks) — faster than full 6-block mode."""
-    is_math_science = subject.lower() in (
-        "mathematics",
-        "maths",
-        "science",
-        "physics",
-        "chemistry",
-        "biology",
-    )
-    block3 = (
-        "formula: 3–4 numbered formulas with symbols and when to use"
-        if is_math_science
-        else "key_point: 4 syllabus facts as bullets"
-    )
+    """Full study material — 6+ detailed blocks (quality over speed)."""
+    prompt = f"""Create study material for this chapter:
+- Class {class_num} ({board}) — write ONLY for Class {class_num} students
+- Subject: {subject}
+- Chapter {chapter_num}: {chapter}
 
-    prompt = (
-        f"Class {class_num} {board} {subject}, unit \"{chapter}\" (Ch.{chapter_num}). "
-        f"Syllabus-accurate for Class {class_num} only. "
-        "JSON array of exactly 4 objects. Keys: content_type, title, body, order (1-4). "
-        "1 explanation: intro + 4 subtopic bullets + 2 learning goals. "
-        "2 definition: one core term, meaning, tiny example. "
-        f"3 {block3}. "
-        "4 summary: 2 exam tips + 1 common mistake. "
-        "Each body 70–90 words, markdown bullets OK, teach clearly. No filler."
-    )
+All content must match Class {class_num} level. Do not include topics from higher classes.
 
-    max_tokens = getattr(settings, "OLLAMA_INFO_MAX_TOKENS", 1000)
-    info_timeout = getattr(settings, "OLLAMA_INFO_TIMEOUT_SEC", 120)
+Return JSON array of content blocks. Each block:
+- content_type: one of ["explanation", "formula", "definition", "example", "summary", "key_point"]
+- title: string (max 120 chars)
+- body: markdown-friendly study text (detailed, accurate)
+- order: integer starting at 1
+
+The FIRST block must be a syllabus overview: name the chapter, class, board, subject.
+List 5-7 concrete subtopics. Include learning objectives and exam tips.
+
+Include at least ONE formula block and ONE definition block.
+Create at least 6 blocks total.
+Return ONLY valid JSON array."""
+
+    max_tokens = getattr(settings, "OLLAMA_INFO_MAX_TOKENS", 4000)
+    info_timeout = getattr(settings, "OLLAMA_INFO_TIMEOUT_SEC", 180)
 
     text = generate_text(
         prompt,
         system_instruction=(
-            f"{board} Class {class_num} tutor. JSON array `[...]` only, 4 items, clear notes."
+            f"You write curriculum-aligned Indian school study content for Class {class_num} ({board}). "
+            "Reply with a JSON array `[...]` of blocks, not one single object."
         ),
-        temperature=0.32,
+        temperature=0.45,
         max_output_tokens=max_tokens,
         json_mode=True,
         timeout=info_timeout,
-        num_ctx=1536,
     )
     if not text:
         return []
     try:
         parsed = _parse_json_payload(text)
-        return blocks_from_llama_payload(parsed)[:5]
+        return blocks_from_llama_payload(parsed)
     except Exception:
         return []
 
@@ -150,13 +145,13 @@ def live_chapter_questions(request):
     if isinstance(cached_q, list) and cached_q:
         return Response(cached_q)
 
-    topic = f"{chapter} — {subject}"
+    topic = f"{chapter} ({subject}, Class {class_num} {board})"
     questions = generate_quiz_questions(
         grade=class_num,
         board=board,
         topic=topic,
         question_type=q_type or "mcq",
-        num_questions=min(num, 5),
+        num_questions=min(num, 8),
         difficulty="medium",
     )
 

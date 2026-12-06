@@ -73,23 +73,60 @@ def generate_subject_chapter_titles(
 ) -> list[str]:
     """Ask Llama for official-style chapter titles for a subject."""
     count = max(1, min(int(count), 20))
-    stream_bit = f", {stream_hint}" if stream_hint else ""
-    max_tokens = min(520, 18 * count + 60)
+    stream_line = f" Stream: {stream_hint}." if stream_hint else ""
 
-    prompt = (
-        f"List {count} Class {class_num} {board_name} {subject_name} unit titles{stream_bit}. "
-        f"Primary/middle/secondary appropriate; no Class 11–12 topics for lower classes. "
-        f'JSON: {{"chapters":["title",...]}} exactly {count} short names, syllabus order, '
-        'no "Chapter N" prefix.'
-    )
+    if class_num <= 5:
+        age_hint = (
+            f"These students are {class_num + 5}–{class_num + 6} years old (primary school). "
+            "Only include age-appropriate topics like numbers, shapes, measurement, "
+            "fractions, decimals, EVS, stories. NEVER include senior topics like "
+            "sets, trigonometry, calculus, complex numbers, permutations, or binomial theorem."
+        )
+    elif class_num <= 8:
+        age_hint = (
+            f"These students are in middle school (Class {class_num}). "
+            "Include topics like integers, fractions, algebra introduction, geometry basics, "
+            "data handling, mensuration. Do NOT include Class 11–12 topics like sets theory, "
+            "trigonometric functions, mathematical induction, complex numbers, or calculus."
+        )
+    elif class_num <= 10:
+        age_hint = (
+            f"These students are in secondary school (Class {class_num}). "
+            "Include board-exam topics like polynomials, coordinate geometry, triangles, "
+            "circles, statistics, probability, and introduction to trigonometry for Class 10. "
+            "Do NOT include Class 11–12 topics like sets, relations & functions, "
+            "mathematical induction, complex numbers, permutations, or limits & derivatives."
+        )
+    else:
+        age_hint = f"Senior secondary (Class {class_num}). Follow NCERT/board syllabus order."
+
+    prompt = f"""You are listing chapters for CLASS {class_num} students — not any other class.
+
+Subject: {subject_name}
+Board: {board_name}
+Class: {class_num}
+{age_hint}
+{stream_line}
+
+List exactly {count} chapter or unit titles that are actually taught in Class {class_num} {board_name} {subject_name}.
+Order them in official syllabus order.
+Return JSON only: {{"chapters": ["title one", "title two", ...]}}
+Rules:
+- Concise real syllabus-style names (no "Chapter 1:" prefixes)
+- Exactly {count} strings
+- ONLY topics from the Class {class_num} syllabus — nothing from higher or lower classes
+- English only"""
 
     text = generate_text(
         prompt,
-        system_instruction=f"Indian Class {class_num} syllabus. JSON only.",
-        temperature=0.2,
-        max_output_tokens=max_tokens,
+        system_instruction=(
+            f"You are an Indian school curriculum expert for Class {class_num} ({board_name} board). "
+            f"You must ONLY list topics from the official Class {class_num} syllabus. "
+            "Reply with valid JSON only."
+        ),
+        temperature=0.3,
+        max_output_tokens=2048,
         json_mode=True,
-        num_ctx=1536,
     )
     if not text:
         return []
