@@ -259,7 +259,75 @@ def _clean_challenge_question_text(text: str) -> str:
     return cleaned.strip()
 
 
-def _is_usable_mcq(question) -> bool:
+_PLACEHOLDER_OPTION_MARKERS = (
+    "pure grammar without concepts",
+    "unrelated historical dates",
+    "only lab equipment names",
+    "only map-sketching without theory",
+    "ignore board syllabus entirely",
+    "skip the chapter entirely",
+    "only read the title once",
+    "avoid timed practice",
+    "solve 5 important questions and review definitions",
+)
+
+_META_STEM_MARKERS = (
+    "which learning goal best matches",
+    "before the exam, what is the best revision strategy",
+    "belongs to the subject",
+    "how would you connect",
+    "design a 5-mark answer plan",
+    "students study",
+    "which learning approach is most effective for",
+    "what should you check first when answering an exam mcq",
+    "how can you strengthen",
+    "when stuck on a",
+    "which habit best supports daily improvement",
+)
+
+
+def _subject_aliases(name: str) -> set[str]:
+    n = (name or "").strip().lower()
+    aliases = {n} if n else set()
+    if n == "mathematics":
+        aliases.update({"mathematics", "maths", "math"})
+    elif n in {"maths", "math"}:
+        aliases.update({"mathematics", "maths", "math"})
+    return aliases
+
+
+def _tagged_subject_mismatch(question, expected_subject: str) -> bool:
+    """Reject DB rows tagged `[Board Class N · Subject · Ch.K]` for another subject."""
+    if not expected_subject:
+        return False
+    raw = str(question.text or "")
+    match = re.match(r"^\[([^\]]+)\]", raw)
+    if not match:
+        return False
+    parts = [p.strip().lower() for p in match.group(1).split("·")]
+    if len(parts) < 2:
+        return False
+    tagged = parts[1]
+    allowed = _subject_aliases(expected_subject)
+    if any(alias in tagged or tagged in alias for alias in allowed):
+        return False
+    return True
+
+
+def _is_placeholder_mcq(question) -> bool:
+    """Generic chapter_seed / study-habit templates — not real subject MCQs."""
+    text = _clean_challenge_question_text(question.text).lower()
+    if any(marker in text for marker in _META_STEM_MARKERS):
+        return True
+    if "assertion (a): questions from" in text:
+        return True
+    options = [str(o).lower() for o in (question.options or [])]
+    return any(
+        marker in opt for opt in options for marker in _PLACEHOLDER_OPTION_MARKERS
+    )
+
+
+def _is_usable_mcq(question, *, expected_subject: str = "") -> bool:
     options = question.options or []
     text = _clean_challenge_question_text(question.text)
     return (
@@ -267,6 +335,8 @@ def _is_usable_mcq(question) -> bool:
         and len(options) >= 2
         and text
         and "__________" not in text
+        and not _is_placeholder_mcq(question)
+        and not _tagged_subject_mismatch(question, expected_subject)
     )
 
 
@@ -275,17 +345,59 @@ def _question_identity(question) -> int | str:
     return pk if pk is not None else id(question)
 
 
-def _append_usable_mcqs(questions: list, rows, limit: int, seen: set) -> None:
+def _append_usable_mcqs(
+    questions: list,
+    rows,
+    limit: int,
+    seen: set,
+    *,
+    expected_subject: str = "",
+) -> None:
     for row in rows:
         key = _question_identity(row)
         if key in seen:
             continue
-        if not _is_usable_mcq(row):
+        if not _is_usable_mcq(row, expected_subject=expected_subject):
             continue
         questions.append(row)
         seen.add(key)
         if len(questions) >= limit:
             return
+
+
+def _fill_challenge_from_ollama(
+    questions: list,
+    seen: set,
+    *,
+    grade: int,
+    board: str,
+    subject: str,
+    difficulty: str,
+    target: int,
+) -> None:
+    need = target - len(questions)
+    if need <= 0:
+        return
+    try:
+        from ai_tutor.llama_client import generate_quiz_questions
+
+        generated = generate_quiz_questions(
+            grade=grade,
+            board=board,
+            topic=f"{subject} — Class {grade} exam-style MCQs only",
+            question_type="mcq",
+            num_questions=min(need, 5),
+            difficulty=difficulty,
+        )
+        _append_usable_mcqs(
+            questions,
+            generated,
+            target,
+            seen,
+            expected_subject=subject,
+        )
+    except Exception:
+        pass
 
 
 def _daily_bank_queries(grade: int, board: str, subject: str, difficulty: str):
@@ -298,16 +410,12 @@ def _daily_bank_queries(grade: int, board: str, subject: str, difficulty: str):
         subject__class_board__board__name__iexact=board_code,
     )
     by_subject = scoped.filter(subject__name__iexact=subject)
-    by_subject_loose = scoped.filter(
-        Q(subject__name__icontains=subject) | Q(chapter__title__icontains=subject[:40])
-    )
+    by_subject_loose = scoped.filter(subject__name__icontains=subject)
     return (
         by_subject.filter(difficulty=difficulty),
         by_subject,
         by_subject_loose.filter(difficulty=difficulty),
         by_subject_loose,
-        scoped.filter(difficulty=difficulty),
-        Question.objects.filter(question_type="mcq"),
     )
 
 
@@ -389,9 +497,21 @@ def generate_daily_challenge(request):
             break
         _append_usable_mcqs(
             questions,
-            layer.order_by("?")[: target * 6],
+            layer.order_by("?")[: target * 8],
             target,
             seen,
+            expected_subject=subject,
+        )
+
+    if len(questions) < target:
+        _fill_challenge_from_ollama(
+            questions,
+            seen,
+            grade=grade,
+            board=board,
+            subject=subject,
+            difficulty=difficulty,
+            target=target,
         )
 
     if len(questions) < target:
@@ -402,36 +522,10 @@ def generate_daily_challenge(request):
             board,
             target - len(questions),
         ):
+            if not _is_usable_mcq(row, expected_subject=subject):
+                continue
             questions.append(row)
             seen.add(_question_identity(row))
-
-    ai_needed = target - len(questions)
-    if use_ai and ai_needed > 0:
-        try:
-            from ai_tutor.llama_client import generate_quiz_questions
-
-            generated = generate_quiz_questions(
-                grade=grade,
-                board=board,
-                topic=subject,
-                question_type="mcq",
-                num_questions=min(ai_needed, 3),
-                difficulty=difficulty,
-            )
-            _append_usable_mcqs(questions, generated, target, seen)
-        except Exception:
-            pass
-
-    if len(questions) < target:
-        questions.extend(
-            build_fallback_daily_mcqs(
-                subject,
-                difficulty,
-                grade,
-                board,
-                target - len(questions),
-            )
-        )
 
     if len(questions) < 5:
         return Response(

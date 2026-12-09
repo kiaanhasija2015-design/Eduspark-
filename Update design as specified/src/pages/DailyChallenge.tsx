@@ -215,7 +215,7 @@ export default function DailyChallenge({ navigate, profile, onProfileStatsUpdate
       const data = await quizService.generateDailyChallenge({
         subject: trimmedSubject,
         difficulty,
-        use_ai: false,
+        use_ai: true,
       })
       if (!data.questions?.length) {
         throw new Error('No questions were returned. Try another subject.')

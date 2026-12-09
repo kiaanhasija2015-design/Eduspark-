@@ -280,6 +280,10 @@ def generate_quiz_questions(grade, board, topic, question_type="mcq", num_questi
         f'Topic: "{topic}". '
         f'Create {num_questions} {difficulty} {q_label} question(s) appropriate for Class {grade} Indian school syllabus.\n'
         f'Questions must match Class {grade} difficulty — not higher or lower classes.\n'
+        "Every question must test the topic subject (e.g. Mathematics: numbers, operations, geometry; "
+        "English: grammar/literature only when topic is English). "
+        "Never use generic templates like 'learning goal best matches the unit' or distractors "
+        "about pure grammar, historical dates, or lab equipment unless the topic is that subject.\n"
         'Return JSON only: {"questions":[{"text":"...","options":["..","..","..",".."],'
         '"correct_answer":0,"explanation":"short"}]}\n'
         "correct_answer = 0-based index. Plain exam English; no class/board/chapter labels in text."

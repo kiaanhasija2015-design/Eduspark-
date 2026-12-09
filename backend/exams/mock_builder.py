@@ -43,6 +43,46 @@ def usable_mcqs_queryset(subject: Subject):
     return [q for q in rows if _is_usable_mcq(q)]
 
 
+def _generate_and_store_mcqs(subject: Subject, count: int) -> list[Question]:
+    """Fill mock tests from Ollama when the DB only has placeholder MCQs."""
+    from ai_tutor.llama_client import generate_quiz_questions, resolve_mcq_correct_answer
+
+    class_num = subject.class_board.class_level.number
+    board = subject.class_board.board.name
+    topic = (
+        f"{subject.name} (Class {class_num} {board}); chapter-style exam MCQs, "
+        "subject content only"
+    )
+    generated = generate_quiz_questions(
+        grade=class_num,
+        board=board,
+        topic=topic,
+        num_questions=min(max(count, 1), 8),
+        difficulty="medium",
+    )
+    stored: list[Question] = []
+    for item in generated or []:
+        options = list(item.options or [])
+        if len(options) < 2 or not (item.text or "").strip():
+            continue
+        correct = resolve_mcq_correct_answer(options, item.correct_answer)
+        stored.append(
+            Question.objects.create(
+                subject=subject,
+                question_type="mcq",
+                difficulty=getattr(item, "difficulty", None) or "medium",
+                text=item.text.strip(),
+                options=options,
+                correct_answer=correct,
+                explanation=(getattr(item, "explanation", None) or "").strip(),
+                is_ai_generated=True,
+                is_important=True,
+                xp_reward=15,
+            )
+        )
+    return stored
+
+
 def exam_blueprint(subject: Subject, papers, usable_count: int) -> dict:
     class_num = subject.class_board.class_level.number
     # Board sample papers are often ~80 marks; scale down when the bank is smaller.
@@ -118,14 +158,28 @@ def build_mock_test_for_subject(subject_id: int) -> tuple[MockTest | None, str]:
 
     papers = sample_papers_for_subject(subject)
     usable = usable_mcqs_queryset(subject)
+
+    blueprint = exam_blueprint(subject, papers, max(len(usable), 10))
+    pick_count = blueprint["num_questions"]
+
+    if len(usable) < pick_count:
+        need = max(pick_count - len(usable), 5)
+        usable.extend(_generate_and_store_mcqs(subject, need))
+        seen_ids: set[int] = set()
+        deduped: list[Question] = []
+        for q in usable:
+            if q.id in seen_ids:
+                continue
+            seen_ids.add(q.id)
+            deduped.append(q)
+        usable = deduped
+
     if len(usable) < 5:
         return None, (
-            f"Not enough questions in the bank for {subject.name} yet. "
-            "Open chapters and complete questionnaires to build more questions."
+            f"Could not build enough {subject.name} MCQs. "
+            "Ensure Ollama is running and try creating the mock again."
         )
 
-    blueprint = exam_blueprint(subject, papers, len(usable))
-    pick_count = blueprint["num_questions"]
     pool = usable[:]
     random.shuffle(pool)
     picked = pool[:pick_count]
@@ -179,6 +233,7 @@ def exam_setup_payload(*, class_level_number: int, board_code: str, stream: str 
         sample_count = papers.filter(paper_type="sample").count()
         pyq_count = papers.filter(paper_type="pyq").count()
         bank_count = len(usable_mcqs_queryset(subject))
+        has_any_db_rows = Question.objects.filter(subject=subject).exists()
         rows.append(
             {
                 "id": subject.id,
@@ -188,7 +243,7 @@ def exam_setup_payload(*, class_level_number: int, board_code: str, stream: str 
                 "official_sample_count": sample_count,
                 "pyq_count": pyq_count,
                 "question_bank_count": bank_count,
-                "can_generate": bank_count >= 5,
+                "can_generate": bank_count >= 5 or has_any_db_rows,
                 "latest_paper_year": papers.first().year if papers.exists() else None,
             }
         )
